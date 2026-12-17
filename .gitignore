@@ -1,23 +1,10 @@
-# Terraform
-**/.terraform/
+.terraform/
 *.tfstate
 *.tfstate.*
+*.tfplan
 crash.log
-crash.*.log
-override.tf
-override.tf.json
-*_override.tf
-*_override.tf.json
-*.tfvars
-*.tfvars.json
-!*.tfvars.example
-
-# OS / editor cruft
-.DS_Store
-
-# Python bytecode cache
+secrets/*.dec.*
+.ansible/
+!**/.gitkeep
 __pycache__/
-*.pyc
-
-# Claude Code - personal/local overrides, not shared with the team
-.claude/settings.local.json
+.venv/

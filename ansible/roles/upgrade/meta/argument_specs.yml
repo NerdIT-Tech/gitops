@@ -1,0 +1,15 @@
+---
+argument_specs:
+  main:
+    short_description: Run an opt-in apt dist-upgrade on a Node
+    description:
+      - Installs all pending package updates with a dist-upgrade.
+      - Does nothing unless upgrade_run is true, so a routine run never upgrades.
+      - Never reboots the Node. It reports when the running kernel is not the newest installed one.
+    options:
+      upgrade_run:
+        description:
+          - Whether to run the dist-upgrade.
+          - Pass it for one run with -e upgrade_run=true. Do not set it in the inventory.
+        type: bool
+        default: false

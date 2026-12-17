@@ -1,0 +1,17 @@
+---
+# Proxmox Nodes. Add a Node by adding a host here; no code changes.
+# Each address is a variable in group_vars/all.yml; replace the placeholders
+# with the reserved IPs (docs/reservations.md). Guests come from proxmox.yml.
+all:
+  children:
+    nodes:
+      hosts:
+        pve01:
+          ansible_host: "{{ pve01_address }}"
+        pve02:
+          ansible_host: "{{ pve02_address }}"
+      children:
+        # The Node that new Nodes join through and that registers the QDevice.
+        seed:
+          hosts:
+            pve01:

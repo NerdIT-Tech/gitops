@@ -1,0 +1,47 @@
+---
+- name: Check that the Proxmox keyring is installed
+  ansible.builtin.stat:
+    path: "{{ repos_keyring }}"
+  register: repos_keyring_stat
+
+- name: Fail when the Proxmox keyring is missing
+  ansible.builtin.assert:
+    that: repos_keyring_stat.stat.exists
+    fail_msg: >-
+      {{ repos_keyring }} is missing. This role runs on Proxmox VE 9 Nodes only;
+      it signs the repository with the keyring the proxmox-archive-keyring
+      package installs.
+    quiet: true
+
+- name: Add the no-subscription repository
+  ansible.builtin.template:
+    src: pve-no-subscription.sources.j2
+    dest: "{{ repos_sources_dir }}/pve-no-subscription.sources"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update the package index
+
+- name: Disable the enterprise repositories
+  ansible.builtin.template:
+    src: enterprise.sources.j2
+    dest: "{{ repos_sources_dir }}/{{ item.file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - file: pve-enterprise.sources
+      uri: https://enterprise.proxmox.com/debian/pve
+      suite: "{{ repos_suite }}"
+      component: pve-enterprise
+    - file: ceph.sources
+      uri: https://enterprise.proxmox.com/debian/ceph-squid
+      suite: "{{ repos_suite }}"
+      component: enterprise
+  loop_control:
+    label: "{{ item.file }}"
+  notify: Update the package index
+
+# Refresh the index now, so roles that install packages later in the play see it.
+- name: Flush the handlers so the package index is fresh
+  ansible.builtin.meta: flush_handlers

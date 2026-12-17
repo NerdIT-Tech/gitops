@@ -1,0 +1,130 @@
+---
+- name: Fail when a required input is empty
+  ansible.builtin.assert:
+    that:
+      - preflight_cluster_name | length > 0
+      - preflight_seed_node | length > 0
+      - preflight_management_network | length > 0
+    fail_msg: >-
+      preflight_cluster_name, preflight_seed_node and
+      preflight_management_network must not be empty.
+    quiet: true
+
+- name: Gather the facts preflight needs
+  ansible.builtin.setup:
+    gather_subset:
+      - min
+      - env
+
+- name: Fail unless the Node runs Debian 13
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Debian'
+      - ansible_facts['distribution_major_version'] == '13'
+    fail_msg: >-
+      This Node runs {{ ansible_facts['distribution'] }}
+      {{ ansible_facts['distribution_version'] }}. Only Debian 13 is supported.
+    quiet: true
+
+- name: Read the Proxmox VE version
+  ansible.builtin.command: pveversion
+  register: preflight_pveversion
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Fail unless the Node runs PVE 9
+  ansible.builtin.assert:
+    that:
+      - preflight_pveversion.rc == 0
+      - preflight_pveversion.stdout is match('pve-manager/9\.')
+    fail_msg: >-
+      Proxmox VE 9 was not found on this Node (pveversion said
+      "{{ preflight_pveversion.stdout | default(preflight_pveversion.msg, true) }}").
+      Only PVE 9 is supported.
+    quiet: true
+
+- name: Look for a Cluster configuration on the Node
+  ansible.builtin.stat:
+    path: /etc/pve/corosync.conf
+  register: preflight_corosync_conf
+
+- name: Note that the Node is not in a Cluster yet
+  ansible.builtin.debug:
+    msg: >-
+      This Node is not in a Cluster yet. The cluster role creates or joins the
+      Cluster later in this run, so the Cluster checks are skipped.
+  when: not preflight_corosync_conf.stat.exists
+
+- name: Read the Cluster status
+  ansible.builtin.command: pvecm status
+  register: preflight_cluster_status
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: preflight_corosync_conf.stat.exists
+
+- name: Fail unless the Node is in the Cluster and the Cluster is quorate
+  when: preflight_corosync_conf.stat.exists
+  ansible.builtin.assert:
+    that:
+      - preflight_cluster_status.rc == 0
+      - preflight_cluster_status.stdout is search('Quorate:\s+Yes')
+      - preflight_cluster_status.stdout is search('Name:\s+' ~ (preflight_cluster_name | regex_escape) ~ '\s*$', multiline=true)
+    fail_msg: >-
+      The Cluster "{{ preflight_cluster_name }}" is not quorate on this Node,
+      or this Node is not a member of it. Fix the Cluster before running.
+    quiet: true
+
+- name: Read the Cluster members
+  ansible.builtin.command: pvecm nodes
+  register: preflight_cluster_nodes
+  changed_when: false
+  check_mode: false
+  when: preflight_corosync_conf.stat.exists
+
+- name: Fail unless the seed Node is a Cluster member
+  when: preflight_corosync_conf.stat.exists
+  ansible.builtin.assert:
+    that: preflight_cluster_nodes.stdout is search('\s' ~ (preflight_seed_node | regex_escape) ~ '(\s|$)', multiline=true)
+    fail_msg: >-
+      The seed Node "{{ preflight_seed_node }}" is not a member of the Cluster.
+    quiet: true
+
+- name: Check the connecting address against the management network
+  when: preflight_firewall_enable | bool
+  block:
+    - name: Test whether the connecting address is in the management network
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - >-
+            import ipaddress, sys;
+            sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2], strict=False) else 1)
+          - "{{ ansible_facts['env']['SSH_CONNECTION'].split()[0] }}"
+          - "{{ preflight_management_network }}"
+      register: preflight_address_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Fail when the connecting address is outside the management network
+      ansible.builtin.assert:
+        that: preflight_address_check.rc == 0
+        fail_msg: >-
+          The firewall is to be enabled, but this run connects from
+          {{ ansible_facts['env']['SSH_CONNECTION'].split()[0] }}, which is outside
+          the management network {{ preflight_management_network }}. Enabling the
+          firewall would lock you out.
+        quiet: true
+
+- name: Warn when no QDevice is registered
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: no QDevice is registered with the Cluster. A two-Node Cluster has
+      no tie-break vote until one is set up.
+  when:
+    - preflight_corosync_conf.stat.exists
+    - preflight_cluster_status.stdout is not search('Flags:.*Qdevice')

@@ -1,0 +1,12 @@
+---
+# Example per-Node ZFS inputs. Copy to pve01.yml (and pve02.yml) and replace the
+# placeholders. Ansible does not load this file under the .example name.
+#
+# Find the real ids on the Node with:
+#   ls -l /dev/disk/by-id/ | grep -v -- -part
+# Pick the ata-*, nvme-* or scsi-* names (not wwn-* aliases twice), and match the
+# model and serial against `lsblk -o NAME,MODEL,SERIAL,SIZE`.
+zfs_layout: mirror
+zfs_disks:
+  - /dev/disk/by-id/ata-EXAMPLE_DISK_MODEL_SERIAL0001
+  - /dev/disk/by-id/ata-EXAMPLE_DISK_MODEL_SERIAL0002

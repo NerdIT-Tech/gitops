@@ -1,0 +1,82 @@
+[tools]
+node = "24.24.0"
+python = "3.13"
+uv = "0.13.15"
+opentofu = "1.13.11"
+sops = "3.13.3"
+age = "1.4.0"
+tflint = "0.66.0"
+gitleaks = "8.30.1"
+"npm:@bitwarden/cli" = "2026.11.2"
+"pipx:pre-commit" = "4.7.0"
+
+[env]
+SOPS_AGE_KEY_FILE = "/run/age/keys.txt"
+# The tasks run from the repo root, so point Ansible at its config explicitly.
+ANSIBLE_CONFIG = "{{config_root}}/ansible/ansible.cfg"
+# Ansible, ansible-lint and yamllint come from the uv project (pyproject.toml, uv.lock).
+_.path = ["{{config_root}}/.venv/bin"]
+
+[tasks.setup]
+description = "Install git hooks, the Python tools, and Ansible collections"
+run = [
+  "git rev-parse --git-dir >/dev/null 2>&1 && pre-commit install || true",
+  "uv sync --locked",
+  "ansible-galaxy collection install -r ansible/requirements.yml",
+]
+
+[tasks.unlock]
+description = "Fetch the age key from the Vault (Bitwarden) into tmpfs"
+run = "scripts/unlock.sh"
+
+[tasks.lock]
+description = "Remove the age key from tmpfs"
+run = "rm -f /run/age/keys.txt"
+
+[tasks.init]
+description = "Initialise OpenTofu"
+run = "sops exec-env secrets/secrets.enc.yaml 'tofu -chdir=tofu init'"
+
+[tasks.plan]
+description = "Provisioning: show the OpenTofu plan"
+run = "sops exec-env secrets/secrets.enc.yaml 'tofu -chdir=tofu plan'"
+
+[tasks.apply]
+description = "Provisioning: apply the OpenTofu plan (humans only)"
+run = "sops exec-env secrets/secrets.enc.yaml 'tofu -chdir=tofu apply'"
+
+[tasks.check]
+description = "Configuration: dry-run the playbook with --check --diff"
+usage = 'arg "[args]..." help="Extra ansible-playbook arguments, for example --limit pve02" var=#true'
+run = "sops exec-env secrets/secrets.enc.yaml 'ansible-playbook ansible/site.yml --check --diff $usage_args'"
+
+[tasks.configure]
+description = "Configuration: run the playbook (humans only)"
+usage = 'arg "[args]..." help="Extra ansible-playbook arguments, for example --limit pve02" var=#true'
+run = "sops exec-env secrets/secrets.enc.yaml 'ansible-playbook ansible/site.yml $usage_args'"
+
+[tasks.cluster-check]
+description = "Configuration: read-only check of Cluster state (safe to run)"
+usage = 'arg "[args]..." help="Extra ansible-playbook arguments, for example --limit pve02 -e cluster_check_survivor=true" var=#true'
+run = "sops exec-env secrets/secrets.enc.yaml 'ansible-playbook ansible/cluster-check.yml $usage_args'"
+
+[tasks.lint]
+description = "Format check, validate, and lint everything"
+run = [
+  "tofu -chdir=tofu fmt -check -recursive",
+  "tofu -chdir=tofu init -backend=false -input=false",
+  "tofu -chdir=tofu validate",
+  "tflint --chdir=tofu",
+  "yamllint .",
+  "ansible-lint ansible",
+  "ansible-playbook -i ansible/inventory/nodes.yml ansible/site.yml --syntax-check",
+  "ansible-playbook -i ansible/inventory/nodes.yml ansible/cluster-check.yml --syntax-check",
+  "ansible-playbook -i localhost, ansible/test-cluster-check-parsing.yml",
+  "ansible-playbook -i localhost, ansible/test-zfs-parsing.yml",
+  "ansible-playbook -i localhost, ansible/test-node-names.yml",
+  "gitleaks detect --no-banner",
+]
+
+[tasks.test-feature]
+description = "Test the Skills feature with Podman"
+run = "scripts/test-claude-skills.sh"

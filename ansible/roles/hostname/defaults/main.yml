@@ -1,0 +1,8 @@
+---
+# hostname_name and hostname_address have no default: the play passes them.
+hostname_domain: ""
+hostname_rename: false
+hostname_hosts_file: /etc/hosts
+hostname_hostname_file: /etc/hostname
+hostname_corosync_config: /etc/pve/corosync.conf
+hostname_pve_nodes_dir: /etc/pve/nodes

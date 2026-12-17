@@ -1,0 +1,7 @@
+---
+# The Node that new Nodes join through. The Cluster name is cluster_name in
+# vars/shared.yml.
+preflight_seed_node: "{{ (groups['seed'] | default([]))[0] | default('') }}"
+# Whether the run is to enable the firewall. The firewall role will take over
+# this switch; until then, set it to true to test the lockout guard.
+preflight_firewall_enable: false

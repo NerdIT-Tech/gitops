@@ -1,0 +1,6 @@
+{
+  "id": "claude-skills",
+  "version": "0.1.0",
+  "name": "Claude Code host skills",
+  "description": "Prepares ~/.claude for the host's Claude Code skills, which the project mounts read-only at ~/.claude/skills."
+}

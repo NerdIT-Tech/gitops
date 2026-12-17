@@ -1,0 +1,76 @@
+---
+# Six plays: Preflight, Baseline, Firewall, Join, ZFS and QDevice. Each is a
+# plain list of roles with one tag per role. The Firewall play is still empty.
+# Roles take their settings from inventory/group_vars/nodes/<role>.yml. Values
+# shared by several roles come from vars/shared.yml; each role entry maps them
+# to that role's own prefixed input.
+
+- name: Preflight
+  hosts: nodes
+  gather_facts: false
+  vars_files:
+    - vars/shared.yml
+  roles:
+    - role: preflight
+      tags: [preflight]
+      preflight_management_network: "{{ management_network }}"
+      preflight_cluster_name: "{{ cluster_name }}"
+
+- name: Baseline
+  hosts: nodes
+  serial: 1
+  vars_files:
+    - vars/shared.yml
+  roles:
+    - role: hostname
+      tags: [hostname]
+      hostname_name: "{{ inventory_hostname_short | lower }}"
+      hostname_address: "{{ ansible_host }}"
+    - role: ssh
+      tags: [ssh]
+      ssh_authorized_keys: "{{ ssh_public_keys }}"
+    - role: repos
+      tags: [repos]
+    - role: upgrade
+      tags: [upgrade]
+    - role: chrony
+      tags: [chrony]
+      chrony_server: "{{ time_server }}"
+
+- name: Firewall
+  hosts: nodes
+  serial: 1
+  vars_files:
+    - vars/shared.yml
+  roles: []
+
+- name: Join
+  hosts: nodes
+  serial: 1
+  vars_files:
+    - vars/shared.yml
+  roles:
+    - role: cluster
+      tags: [cluster]
+
+- name: ZFS
+  hosts: nodes
+  vars_files:
+    - vars/shared.yml
+  roles:
+    - role: zfs
+      tags: [zfs]
+      zfs_pool_name: "{{ zfs_storage_name }}"
+
+- name: QDevice
+  hosts: qdevice:nodes
+  vars_files:
+    - vars/shared.yml
+  roles:
+    - role: chrony
+      tags: [chrony]
+      chrony_server: "{{ time_server }}"
+      when: inventory_hostname in groups['qdevice']
+    - role: qdevice
+      tags: [qdevice]
+      qdevice_address: "{{ qdevice_host_address }}"

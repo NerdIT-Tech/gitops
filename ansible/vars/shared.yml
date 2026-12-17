@@ -1,0 +1,15 @@
+---
+# Values used by more than one role, kept in one place. site.yml loads this
+# file; each role entry will pass these to the role as its own prefixed input.
+management_network: 192.168.1.0/24
+# Public keys that may log in as root. Add the keys you installed during Bootstrap.
+ssh_public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOg1zP9wgGmfTZV4mz7cxWsF4jY6mRpU9n41MF/cnqLJ homelab-iac
+# Address of the Chrony server on the router. Every Node and the QDevice host sync from it.
+# Placeholder: set the real address once the router serves time.
+time_server: 192.168.1.1
+# Name of the ZFS storage, defined once for the Cluster and present on every Node.
+zfs_storage_name: tank
+# Name of the Cluster. The cluster role creates it with this name and preflight
+# checks for it. It cannot be changed after creation.
+cluster_name: pve-cluster

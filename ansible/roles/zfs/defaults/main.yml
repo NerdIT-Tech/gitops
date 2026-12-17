@@ -1,0 +1,13 @@
+---
+# Per-Node inputs. Set zfs_disks and zfs_layout in host_vars/<node>.yml.
+zfs_disks: []
+zfs_layout: single
+# Destructive: creates the pool on this Node. Pass it with -e on purpose.
+zfs_create_pool: false
+# 0 lets ZFS detect the sector size. Set 12 for disks that report 512-byte
+# sectors but use 4 KiB physical sectors.
+zfs_ashift: 0
+zfs_storage_content: images,rootdir
+zfs_storage_sparse: false
+zfs_seed_group: seed
+zfs_nodes_group: nodes

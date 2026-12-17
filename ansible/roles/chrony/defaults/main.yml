@@ -1,0 +1,2 @@
+---
+chrony_config_file: /etc/chrony/chrony.conf

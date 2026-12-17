@@ -1,0 +1,62 @@
+---
+# Tests the decision filters used by the hostname and cluster roles against
+# canned input. Needs no Node: it runs on localhost. Run by `mise run lint`.
+- name: Test the node name filters
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    hosts_regexp: "{{ 'pve01' | hosts_entry_regexp('pve-old') }}"
+    corosync_ok: |
+      totem {
+        version: 2
+        cluster_name: homelab
+        config_version: 1
+      }
+    corosync_without_name: |
+      totem {
+        version: 2
+      }
+  tasks:
+    - name: Treat case and a domain suffix as the same name
+      ansible.builtin.assert:
+        that:
+          - "'PVE01' | hostname_same('pve01')"
+          - "'pve01.example.lan' | hostname_same('pve01')"
+          - "'Pve01.Example.Lan\n' | hostname_same('pve01')"
+          - "not ('pve02' | hostname_same('pve01'))"
+          - "not ('pve01x' | hostname_same('pve01'))"
+        quiet: true
+
+    - name: Match only address lines in the hosts file
+      ansible.builtin.assert:
+        that:
+          - "'192.0.2.11 pve01.lan pve01' is search(hosts_regexp)"
+          - "'192.0.2.11   pve-old' is search(hosts_regexp)"
+          - "'2001:db8::11 pve01' is search(hosts_regexp)"
+          - "'# pve01 old entry' is not search(hosts_regexp)"
+          - "'#192.0.2.11 pve01' is not search(hosts_regexp)"
+          - "'127.0.1.1 pve01' is not search(hosts_regexp)"
+          - "'::1 pve01' is not search(hosts_regexp)"
+          - "'192.0.2.12 pve02' is not search(hosts_regexp)"
+          - "'192.0.2.12 pve010' is not search(hosts_regexp)"
+        quiet: true
+
+    - name: Accept only IPv4 addresses
+      ansible.builtin.assert:
+        that:
+          - "'192.0.2.11' | address_is_ipv4"
+          - "not ('pve01.lan' | address_is_ipv4)"
+          - "not ('192.0.2' | address_is_ipv4)"
+          - "not ('192.0.2.256' | address_is_ipv4)"
+          - "not ('2001:db8::11' | address_is_ipv4)"
+          - "not ('' | address_is_ipv4)"
+        quiet: true
+
+    - name: Read the Cluster name from corosync.conf
+      ansible.builtin.assert:
+        that:
+          - corosync_ok | corosync_cluster_name == 'homelab'
+          - corosync_without_name | corosync_cluster_name == ''
+          - "'' | corosync_cluster_name == ''"
+        quiet: true

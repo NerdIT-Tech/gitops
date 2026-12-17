@@ -1,0 +1,21 @@
+---
+argument_specs:
+  main:
+    short_description: Make root SSH login key-only
+    description:
+      - Writes SSH daemon drop-in files that restrict root to key login.
+      - Turns password login off only after every listed key is installed for root.
+    options:
+      ssh_authorized_keys:
+        description: Public keys that must already be installed for root (see Bootstrap).
+        type: list
+        elements: str
+        required: true
+      ssh_config_dir:
+        description: Directory the main SSH configuration includes drop-ins from.
+        type: path
+        default: /etc/ssh/sshd_config.d
+      ssh_root_authorized_keys_file:
+        description: Root's authorized keys file.
+        type: path
+        default: /root/.ssh/authorized_keys

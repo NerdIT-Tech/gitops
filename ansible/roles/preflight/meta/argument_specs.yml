@@ -1,0 +1,25 @@
+---
+argument_specs:
+  main:
+    short_description: Assert the platform before any change
+    description:
+      - Fails the run before any change unless the Node is Debian 13 with PVE 9,
+        the Cluster is quorate, and the seed Node is a member.
+      - Warns, and does not fail, when no QDevice is registered.
+    options:
+      preflight_cluster_name:
+        description: Name of the Cluster the Node must belong to.
+        type: str
+        required: true
+      preflight_seed_node:
+        description: Name of the seed Node, which must be a Cluster member.
+        type: str
+        required: true
+      preflight_management_network:
+        description: Network, in CIDR form, that the connecting address must lie in when the firewall is to be enabled.
+        type: str
+        required: true
+      preflight_firewall_enable:
+        description: Whether the run is to enable the firewall.
+        type: bool
+        default: false

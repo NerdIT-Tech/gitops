@@ -1,0 +1,15 @@
+---
+argument_specs:
+  main:
+    short_description: Sync the clock from the local Chrony server
+    description:
+      - Installs Chrony and points it at one server.
+    options:
+      chrony_server:
+        description: Address or name of the Chrony server to sync from.
+        type: str
+        required: true
+      chrony_config_file:
+        description: Chrony configuration file.
+        type: path
+        default: /etc/chrony/chrony.conf
