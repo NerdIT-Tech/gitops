@@ -84,15 +84,6 @@ def zfs_pool_names(text: str) -> list:
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
-def zfs_storage_type(text: str, name: str) -> str:
-    """Return the type of storage `name` in `pvesm status`, or an empty string."""
-    for line in text.splitlines()[1:]:
-        tokens = line.split()
-        if len(tokens) >= 2 and tokens[0] == name:
-            return tokens[1]
-    return ""
-
-
 def zfs_min_disks(layout: str) -> int:
     """Return the fewest disks the layout needs, or 0 for an unknown layout."""
     return {"single": 1, "mirror": 2, "raidz1": 3, "raidz2": 4, "raidz3": 5}.get(layout, 0)
@@ -106,6 +97,5 @@ class FilterModule:
             "zfs_pool_layout": zfs_pool_layout,
             "zfs_disk_problems": zfs_disk_problems,
             "zfs_pool_names": zfs_pool_names,
-            "zfs_storage_type": zfs_storage_type,
             "zfs_min_disks": zfs_min_disks,
         }

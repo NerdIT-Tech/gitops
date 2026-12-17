@@ -1,0 +1,206 @@
+---
+# Tests the Cluster status module (filter_plugins/cluster_status.py) against
+# canned command output. Needs no Node: it runs on localhost. Run by
+# `mise run lint`.
+- name: Test the Cluster status parsing filters
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    pvecm_healthy: |
+      Cluster information
+      -------------------
+      Name:             homelab
+      Config Version:   2
+
+      Quorum information
+      ------------------
+      Nodes:            2
+      Node ID:          0x00000001
+      Quorate:          Yes
+
+      Votequorum information
+      ----------------------
+      Expected votes:   3
+      Total votes:      3
+      Quorum:           2
+      Flags:            Quorate Qdevice
+
+      Membership information
+      ----------------------
+          Nodeid      Votes    Qdevice Name
+      0x00000001          1    A,V,NMW 192.168.1.11 (local)
+      0x00000002          1    A,V,NMW 192.168.1.12
+      0x00000000          1            Qdevice
+    # Two Nodes, no QDevice. The heading has no Qdevice column.
+    pvecm_two_nodes: |
+      Cluster information
+      -------------------
+      Name:             homelab
+
+      Votequorum information
+      ----------------------
+      Expected votes:   2
+      Total votes:      2
+      Quorum:           2
+      Flags:            2Node Quorate
+
+      Membership information
+      ----------------------
+          Nodeid      Votes Name
+      0x00000001          1 pve01 (local)
+      0x00000002          1 pve02
+    # The five old definitions disagreed here: the word "Qdevice" appears only
+    # as a column heading, and nothing is registered.
+    pvecm_heading_only: |
+      Cluster information
+      -------------------
+      Name:             homelab
+
+      Quorum information
+      ------------------
+      Quorate:          Yes
+
+      Votequorum information
+      ----------------------
+      Total votes:      2
+      Quorum:           2
+      Flags:            2Node Quorate
+
+      Membership information
+      ----------------------
+          Nodeid      Votes    Qdevice Name
+      0x00000001          1   NA,NV,NMW pve01 (local)
+      0x00000002          1   NA,NV,NMW pve02
+    # Quorate only by the Flags line, with no "Quorate:" line.
+    pvecm_flags_only: |
+      Total votes:      3
+      Quorum:           2
+      Flags:            Quorate Qdevice
+    # The "Quorate:" line says No while Flags is empty.
+    pvecm_blocked: |
+      Quorum information
+      ------------------
+      Quorate:          No
+
+      Votequorum information
+      ----------------------
+      Expected votes:   3
+      Total votes:      1
+      Quorum:           2 Activity blocked
+      Flags:
+    pvecm_survivor: |
+      Votequorum information
+      ----------------------
+      Expected votes:   3
+      Total votes:      2
+      Quorum:           2
+      Flags:            Quorate Qdevice
+
+      Membership information
+      ----------------------
+          Nodeid      Votes    Qdevice Name
+      0x00000001          1    A,V,NMW 192.168.1.11 (local)
+      0x00000000          1            Qdevice
+    pvecm_nodes_text: |
+
+      Membership information
+      ----------------------
+          Nodeid      Votes Name
+               1          1 pve01 (local)
+               2          1 pve02
+    pvesm_text: |
+      Name         Type     Status           Total            Used       Available        %
+      local         dir     active        98497780        10234568        83213356   10.39%
+      tank      zfspool     active       942931968       123456789       819475179   13.09%
+      backup        pbs   disabled               0               0               0      N/A
+  tasks:
+    - name: Parse the canned Cluster status
+      ansible.builtin.set_fact:
+        healthy: "{{ pvecm_healthy | pvecm_status }}"
+        two_nodes: "{{ pvecm_two_nodes | pvecm_status }}"
+        heading_only: "{{ pvecm_heading_only | pvecm_status }}"
+        flags_only: "{{ pvecm_flags_only | pvecm_status }}"
+        blocked: "{{ pvecm_blocked | pvecm_status }}"
+        survivor: "{{ pvecm_survivor | pvecm_status }}"
+        empty: "{{ '' | pvecm_status }}"
+
+    - name: Check the healthy Cluster status
+      ansible.builtin.assert:
+        that:
+          - healthy.name == 'homelab'
+          - healthy.quorate
+          - healthy.expected_votes == 3
+          - healthy.total_votes == 3
+          - healthy.quorum == 2
+          - healthy.qdevice_registered
+          - healthy.members | length == 2
+          - healthy.members | map(attribute='name') | sort | list == ['192.168.1.11', '192.168.1.12']
+          - healthy.members | selectattr('qdevice_ok') | list | length == 2
+          - (healthy.members | selectattr('local') | first).name == '192.168.1.11'
+        quiet: true
+
+    - name: Check two Nodes without a QDevice
+      ansible.builtin.assert:
+        that:
+          - two_nodes.quorate
+          - two_nodes.total_votes == 2
+          - not two_nodes.qdevice_registered
+          - two_nodes.members | length == 2
+          - two_nodes.members | selectattr('qdevice_ok') | list | length == 0
+        quiet: true
+
+    - name: Check that a Qdevice column heading alone is not a registration
+      ansible.builtin.assert:
+        that:
+          - heading_only.quorate
+          - not heading_only.qdevice_registered
+          - heading_only.members | length == 2
+          - heading_only.members | selectattr('qdevice_ok') | list | length == 0
+        quiet: true
+
+    - name: Check where Quorate comes from
+      ansible.builtin.assert:
+        that:
+          - flags_only.quorate
+          - flags_only.qdevice_registered
+          - flags_only.quorum == 2
+          - not blocked.quorate
+          - blocked.quorum == 2
+          - not blocked.qdevice_registered
+        quiet: true
+
+    - name: Check empty input
+      ansible.builtin.assert:
+        that:
+          - not empty.quorate
+          - not empty.qdevice_registered
+          - empty.total_votes is none
+          - empty.quorum is none
+          - empty.members == []
+        quiet: true
+
+    - name: Check the survivor status, where the downed Node is absent
+      ansible.builtin.assert:
+        that:
+          - survivor.members | length == 1
+          - survivor.qdevice_registered
+        quiet: true
+
+    - name: Check the member list from pvecm nodes
+      ansible.builtin.assert:
+        that:
+          - pvecm_nodes_text | pvecm_nodes == ['pve01', 'pve02']
+          - '"" | pvecm_nodes == []'
+        quiet: true
+
+    - name: Check the storage parser
+      ansible.builtin.assert:
+        that:
+          - (pvesm_text | pvesm_status).tank.type == 'zfspool'
+          - (pvesm_text | pvesm_status).tank.status == 'active'
+          - (pvesm_text | pvesm_status).local.type == 'dir'
+          - (pvesm_text | pvesm_status).backup.status == 'disabled'
+          - "'missing' not in (pvesm_text | pvesm_status)"
+          - "'' | pvesm_status == {}"
+        quiet: true

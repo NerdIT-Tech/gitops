@@ -135,7 +135,7 @@
 
     - name: Fail when a QDevice is registered
       ansible.builtin.assert:
-        that: cluster_seed_status.stdout is not search('\bQdevice\b')
+        that: not (cluster_seed_status.stdout | pvecm_status).qdevice_registered
         fail_msg: >-
           A QDevice is registered with the Cluster. Remove it, join the Node,
           then register the QDevice again.

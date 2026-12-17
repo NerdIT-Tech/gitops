@@ -38,10 +38,10 @@
     - name: Judge quorum after one Node goes down
       ansible.builtin.assert:
         that:
-          - not (two_nodes | quorum_survives_reboot)
-          - two_nodes_and_qdevice | quorum_survives_reboot
-          - not (not_quorate | quorum_survives_reboot)
-          - not ('' | quorum_survives_reboot)
+          - not (two_nodes | pvecm_status | quorum_survives_reboot)
+          - two_nodes_and_qdevice | pvecm_status | quorum_survives_reboot
+          - not (not_quorate | pvecm_status | quorum_survives_reboot)
+          - not ('' | pvecm_status | quorum_survives_reboot)
         quiet: true
 
     - name: Count running Guests

@@ -29,5 +29,5 @@
 
     - name: Register the QDevice when none is registered
       ansible.builtin.command: "pvecm qdevice setup {{ qdevice_address | quote }}"
-      when: qdevice_status.stdout is not search('\bQdevice\b')
+      when: not (qdevice_status.stdout | pvecm_status).qdevice_registered
       changed_when: true

@@ -67,7 +67,7 @@
                 if (__reboot_vms.stdout | running_guest_count(__reboot_containers.stdout)) > 0 else [])
              + (['the Cluster would lose quorum while this Node is down']
                 if __reboot_corosync.stat.exists
-                   and not (__reboot_status.stdout | default('') | quorum_survives_reboot)
+                   and not (__reboot_status.stdout | default('') | pvecm_status | quorum_survives_reboot)
                 else []) }}
 
     - name: Report why the Node is not rebooted

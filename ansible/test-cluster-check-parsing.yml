@@ -1,6 +1,7 @@
 ---
-# Tests the parsing filters used by cluster-check.yml against canned command
-# output. Needs no Node: it runs on localhost. Run by `mise run lint`.
+# Tests the non-Proxmox parsing filters used by cluster-check.yml and the member
+# matching, against canned command output. The pvecm and pvesm parsers are
+# tested in test-cluster-status-parsing.yml. Needs no Node: it runs on localhost. Run by `mise run lint`.
 - name: Test the cluster-check parsing filters
   hosts: localhost
   connection: local
@@ -85,43 +86,13 @@
       - [pve03, 192.168.1.13]
     getent_text: "192.168.1.11   pve01\n"
   tasks:
-    - name: Parse a healthy Cluster status
+    - name: Parse the canned Cluster status
       ansible.builtin.set_fact:
-        healthy: "{{ pvecm_healthy | cluster_check_pvecm }}"
-
-    - name: Check the healthy Cluster status
-      ansible.builtin.assert:
-        that:
-          - healthy.name == 'homelab'
-          - healthy.quorate
-          - healthy.expected_votes == 3
-          - healthy.total_votes == 3
-          - healthy.qdevice_present
-          - healthy.members | length == 2
-          - healthy.members | map(attribute='name') | sort | list == ['192.168.1.11', '192.168.1.12']
-          - healthy.members | selectattr('qdevice_ok') | list | length == 2
-          - (healthy.members | selectattr('local') | first).name == '192.168.1.11'
+        healthy: "{{ pvecm_healthy | pvecm_status }}"
 
     - name: Parse a degraded Cluster status
       ansible.builtin.set_fact:
-        degraded: "{{ pvecm_degraded | cluster_check_pvecm }}"
-
-    - name: Check the degraded Cluster status
-      ansible.builtin.assert:
-        that:
-          - degraded.quorate
-          - degraded.total_votes == 2
-          - not degraded.qdevice_present
-          - degraded.members | length == 2
-          - degraded.members | selectattr('qdevice_ok') | list | length == 0
-
-    - name: Check the storage parser
-      ansible.builtin.assert:
-        that:
-          - (pvesm_text | cluster_check_pvesm).tank.type == 'zfspool'
-          - (pvesm_text | cluster_check_pvesm).tank.status == 'active'
-          - (pvesm_text | cluster_check_pvesm).backup.status == 'disabled'
-          - "'missing' not in (pvesm_text | cluster_check_pvesm)"
+        degraded: "{{ pvecm_degraded | pvecm_status }}"
 
     - name: Check the chrony parser
       ansible.builtin.assert:
@@ -150,7 +121,7 @@
 
     - name: Check survivor mode, where the downed Node is absent from pvecm status
       vars:
-        survivor_members: "{{ (pvecm_survivor | cluster_check_pvecm).members }}"
+        survivor_members: "{{ (pvecm_survivor | pvecm_status).members }}"
       ansible.builtin.assert:
         that:
           - survivor_members | length == 1

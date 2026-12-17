@@ -62,8 +62,8 @@
 
     - name: Parse the command output
       ansible.builtin.set_fact:
-        cluster_check_cluster: "{{ cluster_check_pvecm_out.stdout | cluster_check_pvecm }}"
-        cluster_check_storage: "{{ cluster_check_pvesm_out.stdout | cluster_check_pvesm }}"
+        cluster_check_cluster: "{{ cluster_check_pvecm_out.stdout | pvecm_status }}"
+        cluster_check_storage: "{{ cluster_check_pvesm_out.stdout | pvesm_status }}"
         cluster_check_clock: "{{ cluster_check_chrony_out.stdout | cluster_check_chrony }}"
         cluster_check_resolved: "{{ cluster_check_getent_out.stdout | cluster_check_address }}"
 
@@ -102,7 +102,7 @@
     - name: Assert that the QDevice is connected and voting
       ansible.builtin.assert:
         that:
-          - cluster_check_cluster.qdevice_present
+          - cluster_check_cluster.qdevice_registered
           - >-
             (cluster_check_cluster.members | selectattr('local') | first).qdevice_ok
           - cluster_check_survivor | bool or (cluster_check_cluster.members | rejectattr('qdevice_ok') | list | length == 0)

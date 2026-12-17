@@ -9,26 +9,18 @@ from __future__ import annotations
 import re
 
 
-def _field(text: str, label: str) -> str:
-    match = re.search(rf"^\s*{re.escape(label)}:\s*(.*?)\s*$", text, re.MULTILINE)
-    return match.group(1) if match else ""
-
-
-def quorum_survives_reboot(pvecm_status: str, node_votes: int = 1) -> bool:
+def quorum_survives_reboot(status: dict, node_votes: int = 1) -> bool:
     """Return whether the Cluster keeps quorum while one Node is down.
 
-    Reads `pvecm status`. The Cluster must be quorate now, and the votes left
-    after this Node goes away must still reach the quorum value. Two Nodes
-    without a registered QDevice fail this check.
+    Takes the output of the `pvecm_status` filter. The Cluster must be quorate
+    now, and the votes left after this Node goes away must still reach the
+    quorum value. Two Nodes without a registered QDevice fail this check.
     """
-    total = _field(pvecm_status, "Total votes")
-    quorum = _field(pvecm_status, "Quorum").split()
-    flags = _field(pvecm_status, "Flags")
-    if not (total.isdigit() and quorum and quorum[0].isdigit()):
+    total = status.get("total_votes")
+    quorum = status.get("quorum")
+    if total is None or quorum is None or not status.get("quorate"):
         return False
-    if "Quorate" not in flags.split():
-        return False
-    return int(total) - int(node_votes) >= int(quorum[0])
+    return total - int(node_votes) >= quorum
 
 
 def running_guest_count(*listings: str) -> int:

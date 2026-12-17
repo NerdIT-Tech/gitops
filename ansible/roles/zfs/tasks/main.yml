@@ -136,12 +136,17 @@
       changed_when: false
       check_mode: false
 
+    - name: Work out the type of the storage of that name
+      ansible.builtin.set_fact:
+        zfs_storage_type: >-
+          {{ ((zfs_storage_status.stdout | pvesm_status)[zfs_pool_name] | default({'type': ''})).type }}
+
     - name: Fail when a storage of that name has another type
       ansible.builtin.assert:
-        that: (zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name)) in ['', 'zfspool']
+        that: zfs_storage_type in ['', 'zfspool']
         fail_msg: >-
           A storage named {{ zfs_pool_name }} exists with type
-          {{ zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name) }}.
+          {{ zfs_storage_type }}.
         quiet: true
 
     - name: Fail when a Node lacks the pool and the storage is not defined
@@ -151,7 +156,7 @@
           The pool {{ zfs_pool_name }} is missing on {{ zfs_nodes_without_pool }}.
           Create it there first (zfs_create_pool=true), then run again.
         quiet: true
-      when: (zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name)) == ''
+      when: zfs_storage_type == ''
 
     - name: Define the storage for every Node
       ansible.builtin.command:
@@ -162,6 +167,6 @@
           '--sparse', '1' if zfs_storage_sparse else '0',
           '--nodes', groups[zfs_nodes_group] | map('regex_replace', '[.].*$', '') | map('lower') | sort | join(',')] }}
       when:
-        - (zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name)) == ''
+        - zfs_storage_type == ''
         - zfs_nodes_without_pool | length == 0
       changed_when: true

@@ -64,13 +64,18 @@
   failed_when: false
   when: preflight_corosync_conf.stat.exists
 
+- name: Parse the Cluster status
+  ansible.builtin.set_fact:
+    preflight_cluster: "{{ preflight_cluster_status.stdout | pvecm_status }}"
+  when: preflight_corosync_conf.stat.exists
+
 - name: Fail unless the Node is in the Cluster and the Cluster is quorate
   when: preflight_corosync_conf.stat.exists
   ansible.builtin.assert:
     that:
       - preflight_cluster_status.rc == 0
-      - preflight_cluster_status.stdout is search('Quorate:\s+Yes')
-      - preflight_cluster_status.stdout is search('Name:\s+' ~ (preflight_cluster_name | regex_escape) ~ '\s*$', multiline=true)
+      - preflight_cluster.quorate
+      - preflight_cluster.name == preflight_cluster_name
     fail_msg: >-
       The Cluster "{{ preflight_cluster_name }}" is not quorate on this Node,
       or this Node is not a member of it. Fix the Cluster before running.
@@ -86,7 +91,7 @@
 - name: Fail unless the seed Node is a Cluster member
   when: preflight_corosync_conf.stat.exists
   ansible.builtin.assert:
-    that: preflight_cluster_nodes.stdout is search('\s' ~ (preflight_seed_node | regex_escape) ~ '(\s|$)', multiline=true)
+    that: preflight_seed_node in (preflight_cluster_nodes.stdout | pvecm_nodes)
     fail_msg: >-
       The seed Node "{{ preflight_seed_node }}" is not a member of the Cluster.
     quiet: true
@@ -127,4 +132,4 @@
       no tie-break vote until one is set up.
   when:
     - preflight_corosync_conf.stat.exists
-    - preflight_cluster_status.stdout is not search('Flags:.*Qdevice')
+    - not preflight_cluster.qdevice_registered
