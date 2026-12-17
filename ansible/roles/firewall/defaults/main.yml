@@ -3,4 +3,5 @@
 # playbook passes them, and the role fails when they are empty.
 firewall_enable: false
 firewall_write_cluster_file: false
+firewall_extra_rules: []
 firewall_dir: /etc/pve/firewall

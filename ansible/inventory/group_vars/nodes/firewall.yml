@@ -1,0 +1,8 @@
+---
+# Rules that were on the Cluster before this role, kept so the role does not
+# remove them. 192.168.1.246 is a host that was allowed by hand; identify it,
+# then keep or drop these lines.
+firewall_extra_rules:
+  - "IN ACCEPT -source 192.168.1.246 -p tcp -dport 22 -sport 22 -log nolog # Allow 22"
+  - "IN ACCEPT -source 192.168.1.246 -p udp -dport 5405 -sport 5405 -log nolog # Allow 5405"
+  - "IN ACCEPT -source 192.168.1.246 -p udp -dport 5404 -sport 5404 -log nolog # Allow 5404"

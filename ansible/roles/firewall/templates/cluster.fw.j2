@@ -11,3 +11,6 @@ IN ACCEPT -source {{ firewall_management_network }} -p tcp -dport 8006 -log nolo
 IN Ping(ACCEPT) -source {{ firewall_management_network }} -log nolog
 IN ACCEPT -source {{ firewall_node_addresses | join(',') }} -p udp -dport 5405:5412 -log nolog
 IN ACCEPT -source {{ firewall_node_addresses | join(',') }} -p tcp -dport 22,8006,60000:60050 -log nolog
+{% for rule in firewall_extra_rules %}
+{{ rule }}
+{% endfor %}

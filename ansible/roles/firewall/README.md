@@ -18,6 +18,9 @@ The cluster file sets `policy_in: DROP`, `policy_out: ACCEPT` and
 - Corosync (UDP 5405 to 5412), SSH, the web UI and migration (TCP 60000 to
   60050) between the Nodes.
 
+`firewall_extra_rules` adds your own lines after these, for rules that already
+exist on the Cluster.
+
 The QDevice needs no rule on a Node: the Nodes connect out to it on TCP 5403,
 and outbound traffic is allowed.
 

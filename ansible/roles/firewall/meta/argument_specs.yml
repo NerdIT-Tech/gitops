@@ -26,6 +26,13 @@ argument_specs:
         description: Whether this host writes the cluster-wide file. Set it on one Node only, because /etc/pve is shared.
         type: bool
         default: false
+      firewall_extra_rules:
+        description:
+          - Extra lines for the [RULES] section of the cluster file, written as Proxmox rule syntax.
+          - Use it for rules that already exist on the Cluster, so the role does not remove them.
+        type: list
+        elements: str
+        default: []
       firewall_dir:
         description: Directory of the firewall files.
         type: path
