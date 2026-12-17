@@ -1,0 +1,20 @@
+---
+argument_specs:
+  main:
+    short_description: Use the Proxmox no-subscription package repository
+    description:
+      - Adds the Proxmox VE no-subscription repository in deb822 format.
+      - Disables the enterprise repositories, which need a subscription key.
+    options:
+      repos_suite:
+        description: Debian suite the Proxmox repositories follow (trixie for Proxmox VE 9).
+        type: str
+        default: trixie
+      repos_sources_dir:
+        description: Directory that holds the APT deb822 source files.
+        type: path
+        default: /etc/apt/sources.list.d
+      repos_keyring:
+        description: Keyring that signs the Proxmox repositories.
+        type: path
+        default: /usr/share/keyrings/proxmox-archive-keyring.gpg

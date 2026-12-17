@@ -1,0 +1,15 @@
+[project]
+name = "homelab-iac"
+version = "0.0.0"
+description = "Python tools for the homelab-iac Configuration (Ansible)."
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "ansible==15.1.0",
+    "ansible-lint==26.11.1",
+    "yamllint==1.38.0",
+    "requests==2.34.2",
+]
+
+[tool.uv]
+# Tools only: this project is not a package, so uv builds and installs nothing of its own.
+package = false

@@ -1,0 +1,130 @@
+---
+- name: Fail unless the target name is a valid lowercase host name
+  ansible.builtin.assert:
+    that:
+      - hostname_name is match('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
+      - hostname_address | address_is_ipv4
+    fail_msg: >-
+      hostname_name must be a lowercase RFC 1123 label and hostname_address
+      must be an IPv4 address, but it is "{{ hostname_address }}". Set
+      ansible_host to the reserved address of the Node, not a name.
+    quiet: true
+
+- name: Read the running host name
+  ansible.builtin.command: hostname -s
+  register: __hostname_running
+  changed_when: false
+  check_mode: false
+
+- name: Read the configured host name
+  ansible.builtin.slurp:
+    src: "{{ hostname_hostname_file }}"
+  register: __hostname_file
+  failed_when: false
+
+- name: Check whether the Node is in a Cluster
+  ansible.builtin.stat:
+    path: "{{ hostname_corosync_config }}"
+  register: __hostname_corosync
+
+- name: Work out whether the name differs
+  ansible.builtin.set_fact:
+    __hostname_old: "{{ __hostname_running.stdout | trim }}"
+    __hostname_differs: >-
+      {{ not (__hostname_running.stdout | hostname_same(hostname_name))
+         or not (__hostname_file.content | default('') | b64decode | hostname_same(hostname_name)) }}
+
+- name: Fail when the name differs inside a Cluster
+  ansible.builtin.assert:
+    that: not (__hostname_differs | bool and __hostname_corosync.stat.exists)
+    fail_msg: >-
+      This Node is called "{{ __hostname_old }}" but the inventory says
+      "{{ hostname_name }}", and it is already in a Cluster. Renaming a Cluster
+      member is not supported. Fix the inventory name, or remove the Node from
+      the Cluster by hand and reinstall it.
+    quiet: true
+
+- name: Fail when the name differs and renaming is not allowed
+  ansible.builtin.assert:
+    that: not (__hostname_differs | bool) or hostname_rename | bool
+    fail_msg: >-
+      This Node is called "{{ __hostname_old }}" but the inventory says
+      "{{ hostname_name }}". Run again with -e hostname_rename=true to rename
+      it. The rename needs a reboot, which this role never does.
+    quiet: true
+
+- name: Check for Guest configuration folders under the old name
+  ansible.builtin.stat:
+    path: "{{ hostname_pve_nodes_dir }}/{{ __hostname_old }}/{{ item }}"
+  loop: [qemu-server, lxc]
+  register: __hostname_guest_dirs
+  when: __hostname_differs | bool and __hostname_old != hostname_name
+
+- name: Find the Guest configurations under the old name
+  ansible.builtin.find:
+    paths: >-
+      {{ __hostname_guest_dirs.results
+         | selectattr('stat.exists', 'defined') | selectattr('stat.exists')
+         | map(attribute='stat.path') | list }}
+    patterns: ["*.conf"]
+  register: __hostname_guest_configs
+  when: __hostname_differs | bool and __hostname_old != hostname_name
+
+- name: Write the host name file
+  ansible.builtin.copy:
+    content: "{{ hostname_name }}\n"
+    dest: "{{ hostname_hostname_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Remove the loopback line that maps the name to 127.0.1.1
+  ansible.builtin.lineinfile:
+    path: "{{ hostname_hosts_file }}"
+    regexp: '^127\.0\.1\.1\s'
+    state: absent
+
+- name: Map the name to its address in the hosts file
+  ansible.builtin.lineinfile:
+    path: "{{ hostname_hosts_file }}"
+    # Replaces the last address line that names this host (or the old host)
+    # so the address and name stay on one line. Comments never match.
+    regexp: "{{ hostname_name | hosts_entry_regexp(__hostname_old) }}"
+    line: >-
+      {{ hostname_address }}
+      {{ hostname_name ~ '.' ~ hostname_domain ~ ' ' if hostname_domain | length > 0 else '' }}{{ hostname_name }}
+    insertafter: '^127\.0\.0\.1'
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the Guest configuration folders under the new name
+  ansible.builtin.command:
+    argv:
+      - mkdir
+      - -p
+      - "{{ hostname_pve_nodes_dir }}/{{ hostname_name }}/qemu-server"
+      - "{{ hostname_pve_nodes_dir }}/{{ hostname_name }}/lxc"
+  args:
+    creates: "{{ hostname_pve_nodes_dir }}/{{ hostname_name }}/qemu-server"
+  when: __hostname_guest_configs.files | default([]) | length > 0
+
+- name: Move the Guest configurations to the new name
+  ansible.builtin.command:
+    argv:
+      - mv
+      - "{{ item.path }}"
+      - "{{ item.path | replace(hostname_pve_nodes_dir ~ '/' ~ __hostname_old ~ '/', hostname_pve_nodes_dir ~ '/' ~ hostname_name ~ '/', 1) }}"
+  args:
+    removes: "{{ item.path }}"
+  loop: "{{ __hostname_guest_configs.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Report that a reboot is needed
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: this Node is now configured as "{{ hostname_name }}" but still
+      runs as "{{ __hostname_old }}". Reboot it before running the Join play.
+      The role does not reboot.
+  when: __hostname_differs | bool

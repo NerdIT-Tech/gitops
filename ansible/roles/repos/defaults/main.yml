@@ -1,0 +1,4 @@
+---
+repos_suite: trixie
+repos_sources_dir: /etc/apt/sources.list.d
+repos_keyring: /usr/share/keyrings/proxmox-archive-keyring.gpg

@@ -1,0 +1,65 @@
+# Homelab IaC
+
+Infrastructure as code for a single Proxmox homelab: OpenTofu creates the infrastructure and Ansible configures it.
+
+## Language
+
+**Cluster**:
+The one Proxmox cluster this repo manages. It is the only environment.
+_Avoid_: Environment, site, datacenter
+
+**Node**:
+A Proxmox host that belongs to the Cluster.
+_Avoid_: Server, hypervisor, host
+
+**Seed**:
+The Node that creates the Cluster, that new Nodes join the Cluster through, and that registers the QDevice. It is the `seed` group in the Node inventory.
+_Avoid_: Master, primary, leader
+
+**Guest**:
+A VM or LXC container that OpenTofu creates on a Node.
+_Avoid_: Instance, machine, workload
+
+**Provisioning**:
+OpenTofu creating or destroying Proxmox objects.
+_Avoid_: Deploying, building
+
+**Configuration**:
+Ansible setting up Nodes and Guests.
+_Avoid_: Provisioning, deploying
+
+**Bootstrap**:
+The one manual step per Node: installing the owner's public key for root with a key-copy command. Everything after it is Configuration.
+_Avoid_: Provisioning, setup playbook, first run
+
+**QDevice**:
+The external host that casts the tie-break vote for the Cluster's two Nodes. It is not a Node and runs no Guests.
+_Avoid_: Witness, arbiter, third node
+
+**Secrets file**:
+The SOPS-encrypted file that holds the Proxmox API tokens and the AWS keys.
+_Avoid_: Vault file, env file
+
+**Vault**:
+Bitwarden, the home of the age private key and the SSH keys. It is not Ansible Vault or HashiCorp Vault, and this repo uses neither.
+_Avoid_: Keystore, password manager
+
+**Host skills**:
+The Claude Code skills in the user's `~/.claude/skills` on the host. The devcontainer sees them read-only.
+_Avoid_: User skills, shared skills, skill sync
+
+**Skills feature**:
+The devcontainer feature that shares the Host skills with the devcontainer. It shares nothing else from `~/.claude`.
+_Avoid_: Skills plugin, sync feature
+
+**Host skills**:
+The Claude Code skills in the user's `~/.claude/skills` on the host. The devcontainer sees them read-only.
+_Avoid_: User skills, shared skills, skill sync
+
+**Skills feature**:
+The devcontainer feature that shares the Host skills with the devcontainer. It shares nothing else from `~/.claude`.
+_Avoid_: Skills plugin, sync feature
+
+**Project skills**:
+The Claude Code skills in this repo's `.claude/skills/`, tracked in git. The `ansible-*` skills apply Red Hat's Good Practices for Ansible to this repo.
+_Avoid_: Local skills, repo skills

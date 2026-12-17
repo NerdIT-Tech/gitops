@@ -1,0 +1,48 @@
+---
+argument_specs:
+  main:
+    short_description: Create the ZFS pool on a Node and define the Cluster-wide ZFS storage
+    description:
+      - Creates the ZFS pool on the Node, only when zfs_create_pool is true and
+        every disk is empty.
+      - Defines the Proxmox storage once for the Cluster from the seed Node,
+        when it does not exist yet.
+    options:
+      zfs_pool_name:
+        description: Name of the ZFS pool and of the Proxmox storage. The same on every Node.
+        type: str
+        required: true
+      zfs_disks:
+        description: Disks of this Node's pool, as /dev/disk/by-id paths.
+        type: list
+        elements: str
+        default: []
+      zfs_layout:
+        description: Pool layout.
+        type: str
+        default: single
+        choices: [single, mirror, raidz1, raidz2, raidz3]
+      zfs_create_pool:
+        description: Create the pool when it does not exist. Destructive on the listed disks, which must be empty.
+        type: bool
+        default: false
+      zfs_ashift:
+        description: Pool sector size exponent for zpool create. 0 means detect.
+        type: int
+        default: 0
+      zfs_storage_content:
+        description: Content types the Proxmox storage allows.
+        type: str
+        default: images,rootdir
+      zfs_storage_sparse:
+        description: Use thin-provisioned volumes on the Proxmox storage.
+        type: bool
+        default: false
+      zfs_seed_group:
+        description: Inventory group that holds the seed Node.
+        type: str
+        default: seed
+      zfs_nodes_group:
+        description: Inventory group that holds every Node the storage applies to.
+        type: str
+        default: nodes

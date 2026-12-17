@@ -1,0 +1,3 @@
+---
+ssh_config_dir: /etc/ssh/sshd_config.d
+ssh_root_authorized_keys_file: /root/.ssh/authorized_keys

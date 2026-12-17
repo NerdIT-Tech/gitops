@@ -1,0 +1,40 @@
+---
+argument_specs:
+  main:
+    short_description: Set the Node's name and its /etc/hosts line
+    description:
+      - Makes the host name, /etc/hostname and /etc/hosts agree with the inventory.
+      - Renames a standalone Node only when hostname_rename is true, and never reboots.
+    options:
+      hostname_name:
+        description: Target short host name, in lowercase. It becomes the Proxmox Node name.
+        type: str
+        required: true
+      hostname_address:
+        description: Address the Node must map to in /etc/hosts. It must be the Node's main address.
+        type: str
+        required: true
+      hostname_domain:
+        description: Domain for the fully qualified name. Leave empty to write the short name only.
+        type: str
+        default: ""
+      hostname_rename:
+        description: Whether the role may rename a Node whose current name differs. It still fails inside a Cluster.
+        type: bool
+        default: false
+      hostname_hosts_file:
+        description: Hosts file.
+        type: path
+        default: /etc/hosts
+      hostname_hostname_file:
+        description: File that holds the host name.
+        type: path
+        default: /etc/hostname
+      hostname_corosync_config:
+        description: Corosync configuration. Its presence means the Node is in a Cluster.
+        type: path
+        default: /etc/pve/corosync.conf
+      hostname_pve_nodes_dir:
+        description: Directory that holds one folder of Guest configurations per Node.
+        type: path
+        default: /etc/pve/nodes

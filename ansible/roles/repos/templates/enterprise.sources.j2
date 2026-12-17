@@ -1,0 +1,7 @@
+# Managed by Ansible (role repos). Disabled: this lab has no subscription.
+Enabled: false
+Types: deb
+URIs: {{ item.uri }}
+Suites: {{ item.suite }}
+Components: {{ item.component }}
+Signed-By: {{ repos_keyring }}

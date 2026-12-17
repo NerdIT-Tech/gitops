@@ -1,0 +1,33 @@
+---
+- name: Fail when the QDevice address is empty
+  ansible.builtin.assert:
+    that:
+      - qdevice_address | length > 0
+    fail_msg: qdevice_address must not be empty.
+    quiet: true
+
+- name: Install corosync-qnetd on the QDevice host
+  ansible.builtin.apt:
+    name: corosync-qnetd
+    state: present
+  when: inventory_hostname in groups[qdevice_host_group]
+
+- name: Install corosync-qdevice on the Node
+  ansible.builtin.apt:
+    name: corosync-qdevice
+    state: present
+  when: inventory_hostname not in groups[qdevice_host_group]
+
+- name: Register the QDevice from the seed Node
+  when: inventory_hostname in groups[qdevice_seed_group]
+  block:
+    - name: Read the Cluster status
+      ansible.builtin.command: pvecm status
+      register: qdevice_status
+      changed_when: false
+      check_mode: false
+
+    - name: Register the QDevice when none is registered
+      ansible.builtin.command: "pvecm qdevice setup {{ qdevice_address | quote }}"
+      when: qdevice_status.stdout is not search('\bQdevice\b')
+      changed_when: true

@@ -1,0 +1,22 @@
+---
+argument_specs:
+  main:
+    short_description: Install and register the QDevice
+    description:
+      - Installs corosync-qnetd on the QDevice host and corosync-qdevice on
+        every Node.
+      - Registers the QDevice from the seed Node with pvecm qdevice setup, only
+        when none is registered yet.
+    options:
+      qdevice_address:
+        description: Address of the QDevice host, as the Nodes reach it.
+        type: str
+        required: true
+      qdevice_host_group:
+        description: Inventory group that holds the QDevice host.
+        type: str
+        default: qdevice
+      qdevice_seed_group:
+        description: Inventory group that holds the seed Node.
+        type: str
+        default: seed

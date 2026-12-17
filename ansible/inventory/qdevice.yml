@@ -1,0 +1,10 @@
+---
+# The external QDevice host (a Debian or Ubuntu machine). Its address is the
+# variable qdevice_host_address in group_vars/all.yml; replace the placeholder
+# there when the host has a reserved IP.
+all:
+  children:
+    qdevice:
+      hosts:
+        qdevice01:
+          ansible_host: "{{ qdevice_host_address }}"

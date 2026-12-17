@@ -1,0 +1,4 @@
+---
+# Domain for the fully qualified Node name in /etc/hosts. Empty would write the
+# short name only. Never pass hostname_rename here; it is a one-run switch (-e).
+hostname_domain: canady.cloud

@@ -1,0 +1,40 @@
+---
+- name: Skip the upgrade unless it was asked for
+  ansible.builtin.debug:
+    msg: upgrade_run is false, so no packages are upgraded. Pass -e upgrade_run=true to upgrade.
+  when: not upgrade_run | bool
+
+- name: Upgrade the packages
+  when: upgrade_run | bool
+  block:
+    # The repos role flushes its handler, so the package index is fresh. Keep
+    # the existing configuration files (force-confold) so the upgrade never
+    # overwrites a file that Ansible manages or stops to ask a question.
+    - name: Install all pending package updates
+      ansible.builtin.apt:
+        upgrade: dist
+        update_cache: true
+        dpkg_options: force-confold,force-confdef
+      register: __upgrade_result
+
+    - name: Read the running kernel
+      ansible.builtin.command: uname -r
+      register: __upgrade_running
+      changed_when: false
+      check_mode: false
+
+    - name: Read the newest installed kernel
+      ansible.builtin.shell:
+        cmd: set -o pipefail && ls -1 /boot/vmlinuz-* | sed 's|^/boot/vmlinuz-||' | sort -V | tail -n 1
+        executable: /bin/bash
+      register: __upgrade_newest
+      changed_when: false
+      check_mode: false
+
+    - name: Report that a reboot is needed
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} runs kernel {{ __upgrade_running.stdout }}, but
+          {{ __upgrade_newest.stdout }} is installed. Reboot it by hand when its
+          Guests can stop. No role reboots a Node.
+      when: __upgrade_running.stdout != __upgrade_newest.stdout

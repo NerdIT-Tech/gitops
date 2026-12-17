@@ -1,17 +1,46 @@
 {
-    "image": "mcr.microsoft.com/devcontainers/base:0-ubuntu-22.04",
-    "features": {
-        "ghcr.io/devcontainers/features/terraform:1": {},
-        "ghcr.io/roul/devcontainer-features/bitwarden-cli:1": {},
-        "./features/claude-cache": {},
-        "ghcr.io/stu-bell/devcontainer-features/claude-code:0": {},
-        "ghcr.io/devcontainers/features/aws-cli:1": {},
-        "ghcr.io/devcontainers-extra/features/tflint:1": {},
-        "ghcr.io/jasonthedeveloper/features/trivy:1": {},
-        "ghcr.io/devcontainers-extra/features/claude-code:1": {},
-        "ghcr.io/devcontainers/features/github-cli:1": {}
-    },
-    "mounts": [
-        "source=claude-code-cache-${devcontainerId},target=/home/vscode/.claude,type=volume"
-    ]
+  "name": "homelab-iac",
+  "image": "mcr.microsoft.com/devcontainers/base:debian",
+  "features": {
+    "ghcr.io/devcontainers-extra/features/mise:1": {},
+    "./local-features/claude-skills": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers-extra/features/claude-code:2": {},
+    "ghcr.io/nerdit-tech/devcontainer-features/claude-cache:0": {}
+  },
+  // Create the host skills directory so the bind mount below never fails the container start.
+  "initializeCommand": "mkdir -p \"$HOME/.claude/skills\"",
+  "remoteUser": "vscode",
+  "containerUser": "vscode",
+  "updateRemoteUserUID": false,
+  "runArgs": ["--userns=keep-id"],
+  "mounts": [
+    // Host Claude Code skills, read-only (ADR 0003). Edit skills on the host.
+    "type=bind,source=${localEnv:HOME}/.claude/skills,target=/home/vscode/.claude/skills,readonly",
+    // Bitwarden desktop SSH agent socket, taken from the host's SSH_AUTH_SOCK because the path differs
+    // by install (Flatpak: ~/.var/app/com.bitwarden.desktop/data/). No private keys are mounted.
+    "type=bind,source=${localEnv:SSH_AUTH_SOCK},target=/run/ssh-agent.sock",
+    // The age key is fetched here by `mise run unlock`. tmpfs keeps it off disk.
+    "type=tmpfs,target=/run/age",
+    // Caches survive container rebuilds.
+    "type=volume,source=homelab-iac-mise,target=/home/vscode/.local/share/mise",
+    "type=volume,source=homelab-iac-tofu-plugins,target=/home/vscode/.cache/tofu-plugins",
+    "type=volume,source=homelab-iac-ansible,target=/home/vscode/.ansible"
+  ],
+  "remoteEnv": {
+    "SSH_AUTH_SOCK": "/run/ssh-agent.sock",
+    "SOPS_AGE_KEY_FILE": "/run/age/keys.txt",
+    "TF_PLUGIN_CACHE_DIR": "/home/vscode/.cache/tofu-plugins",
+    "PATH": "${containerEnv:PATH}:/home/vscode/.local/share/mise/shims"
+  },
+  "postCreateCommand": "sudo chown -R vscode: /run/age /home/vscode/.local/share/mise /home/vscode/.cache /home/vscode/.ansible && chmod 700 /run/age && mise trust --yes && mise install && mise run setup",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "opentofu.vscode-opentofu",
+        "redhat.ansible",
+        "signageos.signageos-vscode-sops"
+      ]
+    }
+  }
 }

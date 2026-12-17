@@ -1,0 +1,123 @@
+---
+# Tests the parsing filters used by the zfs role against canned command output.
+# Needs no Node: it runs on localhost. Run by `mise run lint`.
+- name: Test the zfs parsing filters
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    status_single: |
+      pool: tank
+      state: ONLINE
+      config:
+
+      	NAME                          STATE     READ WRITE CKSUM
+      	tank                          ONLINE       0     0     0
+      	  /dev/disk/by-id/nvme-A-part1  ONLINE       0     0     0
+
+      errors: No known data errors
+    status_mirror: |
+      pool: tank
+      state: ONLINE
+      config:
+
+      	NAME                              STATE     READ WRITE CKSUM
+      	tank                              ONLINE       0     0     0
+      	  mirror-0                        ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-B-part1   ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-A-part1   ONLINE       0     0     0
+
+      errors: No known data errors
+    status_raidz1: |
+      config:
+
+      	NAME                              STATE     READ WRITE CKSUM
+      	tank                              ONLINE       0     0     0
+      	  raidz1-0                        ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-A-part1   ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-B-part1   ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-C-part1   ONLINE       0     0     0
+
+      errors: No known data errors
+    status_two_mirrors: |
+      config:
+
+      	NAME                              STATE     READ WRITE CKSUM
+      	tank                              ONLINE       0     0     0
+      	  mirror-0                        ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-A-part1   ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-B-part1   ONLINE       0     0     0
+      	  mirror-1                        ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-C-part1   ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-D-part1   ONLINE       0     0     0
+
+      errors: No known data errors
+    status_with_log: |
+      config:
+
+      	NAME                              STATE     READ WRITE CKSUM
+      	tank                              ONLINE       0     0     0
+      	  mirror-0                        ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-A-part1   ONLINE       0     0     0
+      	    /dev/disk/by-id/ata-B-part1   ONLINE       0     0     0
+      	logs
+      	  /dev/disk/by-id/ata-L-part1     ONLINE       0     0     0
+
+      errors: No known data errors
+    pvesm_text: |
+      Name             Type     Status           Total            Used       Available        %
+      local             dir     active        98497780        10234568        83213012   10.39%
+      tank          zfspool     active       942931968         1048576       941883392    0.11%
+  tasks:
+    - name: Parse a single-disk pool
+      ansible.builtin.assert:
+        that:
+          - (status_single | zfs_pool_layout).layout == 'single'
+          - (status_single | zfs_pool_layout).disks == ['/dev/disk/by-id/nvme-A']
+
+    - name: Parse a mirror and sort its disks
+      ansible.builtin.assert:
+        that:
+          - (status_mirror | zfs_pool_layout).layout == 'mirror'
+          - (status_mirror | zfs_pool_layout).disks == ['/dev/disk/by-id/ata-A', '/dev/disk/by-id/ata-B']
+
+    - name: Parse a raidz1 pool
+      ansible.builtin.assert:
+        that:
+          - (status_raidz1 | zfs_pool_layout).layout == 'raidz1'
+          - (status_raidz1 | zfs_pool_layout).disks | length == 3
+
+    - name: Report layouts the role does not create as other
+      ansible.builtin.assert:
+        that:
+          - (status_two_mirrors | zfs_pool_layout).layout == 'other'
+          - (status_with_log | zfs_pool_layout).layout == 'other'
+          - ('' | zfs_pool_layout).layout == 'other'
+
+    - name: Find no problem on an empty disk
+      ansible.builtin.assert:
+        that:
+          - "'/dev/disk/by-id/ata-A' | zfs_disk_problems('', '/dev/sda\n') == []"
+
+    - name: Find signatures and partitions on a used disk
+      ansible.builtin.assert:
+        that:
+          - "'/dev/disk/by-id/ata-A' | zfs_disk_problems('0x200\\t\\tgpt\n', '/dev/sda\n') | length == 1"
+          - "'/dev/disk/by-id/ata-A' | zfs_disk_problems('', '/dev/sda\n/dev/sda1\n/dev/sda9\n') | length == 1"
+          - "'/dev/disk/by-id/ata-A' | zfs_disk_problems('0x0\\tzfs_member\n', '/dev/sda\n/dev/sda1\n') | length == 2"
+
+    - name: Parse pool and storage lists
+      ansible.builtin.assert:
+        that:
+          - ("tank\nrpool\n" | zfs_pool_names) == ['tank', 'rpool']
+          - ('' | zfs_pool_names) == []
+          - (pvesm_text | zfs_storage_type('tank')) == 'zfspool'
+          - (pvesm_text | zfs_storage_type('local')) == 'dir'
+          - (pvesm_text | zfs_storage_type('nope')) == ''
+
+    - name: Check the minimum disk counts
+      ansible.builtin.assert:
+        that:
+          - ('mirror' | zfs_min_disks) == 2
+          - ('raidz1' | zfs_min_disks) == 3
+          - ('stripe' | zfs_min_disks) == 0
