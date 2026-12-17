@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1 {{ fail2ban_ignore_networks | join(' ') }}
+maxretry = {{ fail2ban_max_retry }}
+findtime = {{ fail2ban_find_time }}
+bantime = {{ fail2ban_ban_time }}
+backend = systemd
+
+[sshd]
+enabled = true
+
+[proxmox]
+enabled = true
+filter = proxmox
+port = https,http,8006

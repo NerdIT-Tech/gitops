@@ -1,0 +1,25 @@
+---
+argument_specs:
+  main:
+    short_description: Ban hosts that fail SSH or Proxmox web UI logins repeatedly
+    description:
+      - Installs Fail2ban and adds one jail for SSH and one for the Proxmox web UI login.
+      - Never bans the networks in the ignore list, so the owner cannot lock themselves out.
+    options:
+      fail2ban_ignore_networks:
+        description: Networks and addresses that are never banned. Include the management network.
+        type: list
+        elements: str
+        required: true
+      fail2ban_max_retry:
+        description: Failed logins from one address before it is banned.
+        type: int
+        default: 5
+      fail2ban_find_time:
+        description: Window in which the failures must happen (Fail2ban time format).
+        type: str
+        default: 10m
+      fail2ban_ban_time:
+        description: How long a ban lasts (Fail2ban time format).
+        type: str
+        default: 1h

@@ -29,6 +29,9 @@
     - role: ssh
       tags: [ssh]
       ssh_authorized_keys: "{{ ssh_public_keys }}"
+    - role: fail2ban
+      tags: [fail2ban]
+      fail2ban_ignore_networks: ["{{ management_network }}"]
     - role: repos
       tags: [repos]
     - role: upgrade

@@ -17,8 +17,12 @@ The Node that creates the Cluster, that new Nodes join the Cluster through, and 
 _Avoid_: Master, primary, leader
 
 **Guest**:
-A VM or LXC container that OpenTofu creates on a Node.
+A VM or LXC container that runs on a Node. OpenTofu creates it, unless it is an Unmanaged Guest.
 _Avoid_: Instance, machine, workload
+
+**Unmanaged Guest**:
+A Guest that exists on a Node but that this repo does not create, change, or destroy. VM 102 on pve01 is the one today. OpenTofu never holds it in state, and Configuration never moves, stops, or reboots it.
+_Avoid_: Legacy VM, pet
 
 **Provisioning**:
 OpenTofu creating or destroying Proxmox objects.
