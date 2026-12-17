@@ -12,10 +12,6 @@ argument_specs:
           - Pass it for one run with -e reboot_allow=true. Do not set it in the inventory.
         type: bool
         default: false
-      reboot_api_authorization:
-        description: Value of the Authorization header for a Proxmox API token (PVEAPIToken=user!id=secret).
-        type: str
-        required: true
       reboot_timeout:
         description: Seconds to wait for the Node to come back.
         type: int

@@ -130,24 +130,21 @@
           | selectattr('zfs_pool_present', 'defined') | rejectattr('zfs_pool_present')
           | map(attribute='inventory_hostname') | list) }}
 
-    - name: Read the Proxmox storages from the API
-      ansible.builtin.uri:
-        url: "https://{{ hostvars[inventory_hostname].ansible_host }}:8006/api2/json/nodes/{{ inventory_hostname_short | lower }}/storage"
-        headers:
-          Authorization: "{{ zfs_api_authorization }}"
+    - name: Read the Proxmox storages
+      community.proxmox.proxmox_storage_info:
+        api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
         # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
         validate_certs: false
       delegate_to: localhost
       become: false
       register: zfs_storage_status
-      changed_when: false
       check_mode: false
-      no_log: true
 
     - name: Work out the type of the storage of that name
       ansible.builtin.set_fact:
         zfs_storage_type: >-
-          {{ ((zfs_storage_status.json.data | storage_state)[zfs_pool_name] | default({'type': ''})).type }}
+          {{ zfs_storage_status.proxmox_storages | selectattr('storage', 'equalto', zfs_pool_name)
+          | map(attribute='type') | first | default('') }}
 
     - name: Fail when a storage of that name has another type
       ansible.builtin.assert:

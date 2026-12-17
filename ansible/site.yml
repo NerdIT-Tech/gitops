@@ -15,7 +15,6 @@
       tags: [preflight]
       preflight_management_network: "{{ management_network }}"
       preflight_cluster_name: "{{ cluster_name }}"
-      preflight_api_authorization: "{{ proxmox_api_authorization }}"
       preflight_firewall_enable: "{{ firewall_enable_switch }}"
 
 - name: Baseline
@@ -45,12 +44,9 @@
 - name: Reboot
   hosts: nodes
   serial: 1
-  vars_files:
-    - vars/shared.yml
   roles:
     - role: reboot
       tags: [reboot]
-      reboot_api_authorization: "{{ proxmox_api_authorization }}"
 
 - name: Join
   hosts: nodes
@@ -60,7 +56,6 @@
   roles:
     - role: cluster
       tags: [cluster]
-      cluster_api_authorization: "{{ proxmox_api_authorization }}"
 
 - name: ZFS
   hosts: nodes
@@ -70,7 +65,6 @@
     - role: zfs
       tags: [zfs]
       zfs_pool_name: "{{ zfs_storage_name }}"
-      zfs_api_authorization: "{{ proxmox_api_authorization }}"
 
 - name: QDevice
   hosts: qdevice:nodes

@@ -8,10 +8,6 @@ argument_specs:
       - Defines the Proxmox storage once for the Cluster from the seed Node,
         when it does not exist yet.
     options:
-      zfs_api_authorization:
-        description: Value of the Authorization header for a Proxmox API token (PVEAPIToken=user!id=secret).
-        type: str
-        required: true
       zfs_pool_name:
         description: Name of the ZFS pool and of the Proxmox storage. The same on every Node.
         type: str

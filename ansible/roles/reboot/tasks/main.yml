@@ -54,19 +54,15 @@
         path: /etc/corosync/qdevice/net/nssdb
       register: __reboot_qdevice_db
 
-    - name: Read the Cluster status from the API
-      ansible.builtin.uri:
-        url: "https://{{ hostvars[inventory_hostname].ansible_host }}:8006/api2/json/cluster/status"
-        headers:
-          Authorization: "{{ reboot_api_authorization }}"
+    - name: Read the Cluster status
+      community.proxmox.proxmox_cluster_status_info:
+        api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
         # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
         validate_certs: false
       delegate_to: localhost
       become: false
       register: __reboot_status
-      changed_when: false
       check_mode: false
-      no_log: true
       when: __reboot_corosync.stat.exists
 
     - name: Collect the reasons not to reboot
@@ -79,7 +75,7 @@
                 if (__reboot_vms.stdout | running_guest_count(__reboot_containers.stdout)) > 0 else [])
              + (['the Cluster would lose quorum while this Node is down']
                 if __reboot_corosync.stat.exists
-                   and not (__reboot_status.json.data | default([]) | cluster_state(__reboot_qdevice_db.stat.exists) | quorum_survives_reboot)
+                   and not (__reboot_status.cluster_status | default([]) | cluster_state(__reboot_qdevice_db.stat.exists) | quorum_survives_reboot)
                 else []) }}
 
     - name: Report why the Node is not rebooted

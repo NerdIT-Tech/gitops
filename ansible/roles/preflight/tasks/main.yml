@@ -61,24 +61,20 @@
     path: /etc/corosync/qdevice/net/nssdb
   register: preflight_qdevice_db
 
-- name: Read the Cluster status from the API
-  ansible.builtin.uri:
-    url: "https://{{ hostvars[inventory_hostname].ansible_host }}:8006/api2/json/cluster/status"
-    headers:
-      Authorization: "{{ preflight_api_authorization }}"
+- name: Read the Cluster status
+  community.proxmox.proxmox_cluster_status_info:
+    api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
     # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
     validate_certs: false
   delegate_to: localhost
   become: false
   register: preflight_cluster_status
-  changed_when: false
   check_mode: false
-  no_log: true
   when: preflight_corosync_conf.stat.exists
 
 - name: Parse the Cluster status
   ansible.builtin.set_fact:
-    preflight_cluster: "{{ preflight_cluster_status.json.data | cluster_state(preflight_qdevice_db.stat.exists) }}"
+    preflight_cluster: "{{ preflight_cluster_status.cluster_status | cluster_state(preflight_qdevice_db.stat.exists) }}"
   when: preflight_corosync_conf.stat.exists
 
 - name: Fail unless the Node is in the Cluster and the Cluster is quorate

@@ -114,25 +114,21 @@
       register: cluster_seed_qdevice_db
       delegate_to: "{{ cluster_seed_name }}"
 
-    - name: Read the Cluster status of the seed Node from the API
-      ansible.builtin.uri:
-        url: "https://{{ hostvars[cluster_seed_name].ansible_host }}:8006/api2/json/cluster/status"
-        headers:
-          Authorization: "{{ cluster_api_authorization }}"
+    - name: Read the Cluster status of the seed Node
+      community.proxmox.proxmox_cluster_status_info:
+        api_host: "{{ hostvars[cluster_seed_name].ansible_host }}"
         # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
         validate_certs: false
       delegate_to: localhost
       become: false
       register: cluster_seed_status
-      changed_when: false
       check_mode: false
-      no_log: true
       failed_when: false
       when: cluster_seed_conf.stat.exists
 
     - name: Parse the Cluster status of the seed Node
       ansible.builtin.set_fact:
-        cluster_seed_state: "{{ (cluster_seed_status.json | default({})).data | default([]) | cluster_state(cluster_seed_qdevice_db.stat.exists) }}"
+        cluster_seed_state: "{{ cluster_seed_status.cluster_status | default([]) | cluster_state(cluster_seed_qdevice_db.stat.exists) }}"
 
     - name: Fail when the seed Node has no Cluster to join
       ansible.builtin.assert:

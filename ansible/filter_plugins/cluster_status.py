@@ -1,8 +1,10 @@
 """The Cluster status module: the one place that reads Proxmox API status data.
 
-The roles fetch `GET /cluster/status` and `GET /nodes/<node>/storage` from the
-Proxmox API and pass the `data` list to a filter here. The filters return plain
-data, so playbooks and roles decide on values and never on raw responses. The
+The roles read the Cluster with the community.proxmox modules
+(proxmox_cluster_status_info) and pass the `cluster_status` list to a filter
+here. cluster-check.yml also passes the `data` list of
+`GET /nodes/<node>/storage`. The filters return plain data, so playbooks and
+roles decide on values and never on raw responses. The
 tests are in ansible/test-cluster-status-parsing.yml.
 
 What the API does not report, this module derives, and the derivation lives

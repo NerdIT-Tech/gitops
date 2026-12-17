@@ -19,10 +19,6 @@ argument_specs:
         description: Network, in CIDR form, that the connecting address must lie in when the firewall is to be enabled.
         type: str
         required: true
-      preflight_api_authorization:
-        description: Value of the Authorization header for a Proxmox API token (PVEAPIToken=user!id=secret).
-        type: str
-        required: true
       preflight_firewall_enable:
         description: Whether the run is to enable the firewall.
         type: bool
