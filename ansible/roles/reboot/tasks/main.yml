@@ -60,15 +60,10 @@
     - name: Collect the reasons not to reboot
       ansible.builtin.set_fact:
         __reboot_refusals: >-
-          {{ (['reboot_allow is not true']
-              if not reboot_allow | bool else [])
-             + (['the Node runs ' ~ (__reboot_vms.stdout | running_guest_count(__reboot_containers.stdout))
-                 ~ ' Guest(s); stop them by hand first']
-                if (__reboot_vms.stdout | running_guest_count(__reboot_containers.stdout)) > 0 else [])
-             + (['the Cluster would lose quorum while this Node is down']
-                if __reboot_corosync.stat.exists
-                   and not (__reboot_status.stdout | default('') | quorum_survives_reboot)
-                else []) }}
+          {{ reboot_allow | bool
+             | reboot_refusals(__reboot_vms.stdout, __reboot_containers.stdout,
+                               __reboot_corosync.stat.exists,
+                               __reboot_status.stdout | default('')) }}
 
     - name: Report why the Node is not rebooted
       ansible.builtin.debug:

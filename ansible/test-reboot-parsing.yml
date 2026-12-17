@@ -1,7 +1,7 @@
 ---
-# Tests the decision filters used by the reboot role against canned input.
+# Tests the decision filter used by the reboot role against canned input.
 # Needs no Node: it runs on localhost. Run by `mise run lint`.
-- name: Test the reboot filters
+- name: Test the reboot decision
   hosts: localhost
   connection: local
   gather_facts: false
@@ -34,20 +34,63 @@
     pct_list: |
       VMID       Status     Lock         Name
       200        stopped                 old
+    no_guests: |
+      VMID NAME   STATUS     MEM(MB)    BOOTDISK(GB) PID
+       103 spare  stopped    2048       16.00        0
+    quorum_msg: the Cluster would lose quorum while this Node is down
+    allow_msg: reboot_allow is not true
+    guest_msg: the Node runs 1 Guest(s); stop them by hand first
   tasks:
-    - name: Judge quorum after one Node goes down
+    - name: Go ahead when allowed, with no running Guests and no Cluster
       ansible.builtin.assert:
         that:
-          - not (two_nodes | quorum_survives_reboot)
-          - two_nodes_and_qdevice | quorum_survives_reboot
-          - not (not_quorate | quorum_survives_reboot)
-          - not ('' | quorum_survives_reboot)
+          - (true | reboot_refusals(no_guests, pct_list, false)) == []
+          - (true | reboot_refusals('', '', false)) == []
         quiet: true
 
-    - name: Count running Guests
+    - name: Go ahead in a Cluster that keeps quorum
       ansible.builtin.assert:
         that:
-          - (qm_list | running_guest_count(pct_list)) == 1
-          - ('' | running_guest_count('')) == 0
-          - ('VMID NAME STATUS' | running_guest_count) == 0
+          - (true | reboot_refusals(no_guests, pct_list, true, two_nodes_and_qdevice)) == []
+        quiet: true
+
+    - name: Refuse for each reason alone
+      ansible.builtin.assert:
+        that:
+          - (false | reboot_refusals(no_guests, pct_list, false)) == [allow_msg]
+          - (true | reboot_refusals(qm_list, pct_list, false)) == [guest_msg]
+          - (true | reboot_refusals(no_guests, pct_list, true, two_nodes)) == [quorum_msg]
+        quiet: true
+
+    - name: Refuse with every reason together
+      ansible.builtin.assert:
+        that:
+          - (false | reboot_refusals(qm_list, pct_list, true, two_nodes)) == [allow_msg, guest_msg, quorum_msg]
+        quiet: true
+
+    - name: Ignore quorum when the Node has no Cluster yet
+      ansible.builtin.assert:
+        that:
+          - (true | reboot_refusals(no_guests, pct_list, false, '')) == []
+          - (true | reboot_refusals(no_guests, pct_list, false, not_quorate)) == []
+        quiet: true
+
+    - name: Refuse two Nodes without a QDevice
+      ansible.builtin.assert:
+        that:
+          - (true | reboot_refusals(no_guests, pct_list, true, two_nodes)) == [quorum_msg]
+        quiet: true
+
+    - name: Refuse a Cluster that is not quorate or has no readable status
+      ansible.builtin.assert:
+        that:
+          - (true | reboot_refusals(no_guests, pct_list, true, not_quorate)) == [quorum_msg]
+          - (true | reboot_refusals(no_guests, pct_list, true, '')) == [quorum_msg]
+        quiet: true
+
+    - name: Count Guests across both listings
+      ansible.builtin.assert:
+        that:
+          - (true | reboot_refusals(no_guests, 'VMID Status\n 200 running x', false)) == [guest_msg]
+          - (true | reboot_refusals(qm_list, 'VMID Status\n 200 running x', false)) == ['the Node runs 2 Guest(s); stop them by hand first']
         quiet: true
