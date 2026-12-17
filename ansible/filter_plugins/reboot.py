@@ -7,8 +7,6 @@ ansible/test-reboot-parsing.yml covers it with canned input.
 
 from __future__ import annotations
 
-import re
-
 
 def _quorum_survives_reboot(status: dict, node_votes: int = 1) -> bool:
     """Return whether the Cluster keeps quorum while one Node is down.
@@ -24,24 +22,14 @@ def _quorum_survives_reboot(status: dict, node_votes: int = 1) -> bool:
     return online - int(node_votes) >= quorum
 
 
-def _running_guest_count(*listings: str) -> int:
-    """Return how many Guests are running in `qm list` and `pct list` output.
-
-    Both listings have a STATUS column; a line counts when it holds `running`
-    as a whole word. The header line never does.
-    """
-    count = 0
-    for listing in listings:
-        for line in listing.splitlines():
-            if re.search(r"\srunning(\s|$)", line):
-                count += 1
-    return count
+def _running_guest_count(guests: list) -> int:
+    """Return how many Guests are running in the `proxmox_vms` list of proxmox_vm_info."""
+    return sum(1 for guest in guests or [] if guest.get("status") == "running")
 
 
 def reboot_refusals(
     reboot_allow: bool,
-    qm_list: str,
-    pct_list: str,
+    guests: list,
     has_cluster: bool,
     cluster: dict | None = None,
 ) -> list[str]:
@@ -49,8 +37,7 @@ def reboot_refusals(
 
     Args:
         reboot_allow: The operator's opt-in flag.
-        qm_list: Output of `qm list`.
-        pct_list: Output of `pct list`.
+        guests: The `proxmox_vms` list that proxmox_vm_info returns for the Node.
         has_cluster: Whether the Node has a Cluster configuration. Without
             one, quorum does not apply and `cluster` is ignored.
         cluster: Output of the `cluster_state` filter, or None when unavailable.
@@ -59,7 +46,7 @@ def reboot_refusals(
     reasons = []
     if not reboot_allow:
         reasons.append("reboot_allow is not true")
-    running = _running_guest_count(qm_list, pct_list)
+    running = _running_guest_count(guests)
     if running > 0:
         reasons.append(f"the Node runs {running} Guest(s); stop them by hand first")
     if has_cluster and not _quorum_survives_reboot(cluster or {}):

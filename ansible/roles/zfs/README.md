@@ -6,17 +6,18 @@ covers Cluster changes; this role only adds a storage definition.
 
 ## What it does
 
-1. Reads the imported pools. If a pool named `zfs_pool_name` exists and
-   `zfs_disks` is set, fails unless its layout and disks match the inventory.
-   The role never changes an existing pool.
-2. Only when `zfs_create_pool` is `true` and the pool does not exist: checks the
-   disk list against the layout, resolves each disk, and fails unless every disk
-   has no signature (`wipefs`, read-only) and no child device (`lsblk`). Then
-   runs `zpool create`.
-3. On the seed Node: if no storage named `zfs_pool_name` exists, runs
-   `pvesm add zfspool` with `--nodes` set to every Node. It fails if a storage
-   of that name has another type, and it fails if a Node lacks the pool and
-   no creation was requested.
+1. Resolves each disk in `zfs_disks` to the device it points to, then runs the
+   `pve_zfs_pool` module, which uses the Proxmox API. If a pool named
+   `zfs_pool_name` exists and `zfs_disks` is set, it fails unless the layout and
+   disks match the inventory. The role never changes an existing pool.
+2. Only when `zfs_create_pool` is `true` and the pool does not exist: the module
+   checks the disk list against the layout and fails unless every disk is
+   unused, has no partition table and has no partitions. Then it creates the
+   pool with `POST /nodes/<node>/disks/zfs`.
+3. On the seed Node: if no storage named `zfs_pool_name` exists, defines it with
+   `community.proxmox.proxmox_storage` for every Node. It fails if a storage of
+   that name has another type, and it fails if a Node lacks the pool and no
+   creation was requested.
 
 The pool name is the same on every Node (`zfs_storage_name` in
 `vars/shared.yml`), because storage replication needs it.
@@ -29,9 +30,10 @@ Creating a pool is opt-in. Plain `check` and `configure` never create one:
 mise run configure -- -e zfs_create_pool=true --tags zfs
 ```
 
-Run it only after you read the preview. The role refuses non-empty disks and
-never passes `-f`, so `zpool create` also refuses disks it sees as in use. To
-reuse a disk, wipe it yourself first.
+Run it only after you read the preview: check mode runs the same disk checks
+and says the pool would be created. The module refuses a disk that is in use,
+has a partition table or has partitions, and it never wipes a disk. To reuse a
+disk, wipe it yourself first.
 
 ## Inputs
 
@@ -66,24 +68,22 @@ Removing or reshaping a pool, and changing a storage that exists.
 
 ## Sources
 
-- [pvesm(1)](https://pve.proxmox.com/pve-docs/pvesm.1.html): `pvesm add zfspool`
-  options `--pool`, `--content`, `--nodes`, `--sparse`; `pvesm status`.
-- [Storage: ZFS](https://pve.proxmox.com/wiki/Storage:_ZFS): the `zfspool`
-  storage properties.
-- [zpool-create(8)](https://openzfs.github.io/openzfs-docs/man/master/8/zpool-create.8.html):
-  `zpool create [-o property=value] pool vdev...`, with `mirror` or `raidz`
-  before the member disks.
-- [zpoolprops(7)](https://openzfs.github.io/openzfs-docs/man/master/7/zpoolprops.7.html):
-  `ashift`; 0 detects, 12 means 4 KiB sectors.
-- [zpool-status(8)](https://openzfs.github.io/openzfs-docs/man/master/8/zpool-status.8.html):
-  `-P` prints full vdev paths.
-- [zpool-list(8)](https://openzfs.github.io/openzfs-docs/man/master/8/zpool-list.8.html):
-  `-H`, `-o`.
-- [wipefs(8)](https://man7.org/linux/man-pages/man8/wipefs.8.html): without
-  `-a` or `-o`, it only lists signatures.
-- [lsblk(8)](https://man7.org/linux/man-pages/man8/lsblk.8.html): `--noheadings`,
-  `--list`, `--paths`, `--output`.
+- [Proxmox VE API viewer](https://pve.proxmox.com/pve-docs/api-viewer/): `POST
+  /nodes/{node}/disks/zfs` takes `name`, `raidlevel`, `devices`, `ashift`,
+  `compression` and `add_storage`, and needs `Sys.Modify` on `/`;
+  `GET /nodes/{node}/disks/list` lists disks with `used`, `gpt` and `parent`;
+  `GET /nodes/{node}/disks/zfs/{name}` returns the pool configuration.
+- [community.proxmox.proxmox_storage](https://docs.ansible.com/projects/ansible/latest/collections/community/proxmox/proxmox_storage_module.html):
+  `type: zfspool` with `zfspool_options` (`pool`, `sparse`), `content`, `nodes`.
 
-The docs do not state the exit code of `zpool list <name>` for a missing pool, so
-the role lists all pools instead. They also do not say that `lsblk` lists
-partitions as children; confirm on a Node.
+## Verification status
+
+Written without a live Node. Lint, syntax check and the unit tests for the module
+in `ansible/tests` pass; the tests replace the API with a mock. These points
+have not run against a real PVE 9 Node, and the first run should check them:
+
+- Whether `POST /nodes/{node}/disks/zfs` accepts the device names the module
+  sends, and what it does to a disk that is already empty.
+- Whether the pool detail names its disks in the way `pool_layout` expects, so
+  that an existing pool compares equal to the inventory.
+- Whether `Datastore.Allocate` and `Sys.Modify` are enough for the Ansible token.

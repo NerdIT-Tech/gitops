@@ -26,21 +26,18 @@
       {{ ansible_facts['distribution_version'] }}. Only Debian 13 is supported.
     quiet: true
 
-- name: Read the Proxmox VE version
-  ansible.builtin.command: pveversion
-  register: preflight_pveversion
-  changed_when: false
-  check_mode: false
-  failed_when: false
+- name: Read the installed packages
+  ansible.builtin.package_facts:
+    manager: apt
 
 - name: Fail unless the Node runs PVE 9
   ansible.builtin.assert:
     that:
-      - preflight_pveversion.rc == 0
-      - preflight_pveversion.stdout is match('pve-manager/9\.')
+      - "'pve-manager' in ansible_facts['packages']"
+      - ansible_facts['packages']['pve-manager'][0]['version'] is match('9\\.')
     fail_msg: >-
-      Proxmox VE 9 was not found on this Node (pveversion said
-      "{{ preflight_pveversion.stdout | default(preflight_pveversion.msg, true) }}").
+      Proxmox VE 9 was not found on this Node (pve-manager is
+      "{{ (ansible_facts['packages']['pve-manager'] | default([{'version': 'not installed'}]))[0]['version'] }}").
       Only PVE 9 is supported.
     quiet: true
 

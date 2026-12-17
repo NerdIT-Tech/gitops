@@ -1,4 +1,3 @@
 ---
 cluster_seed_group: seed
 cluster_corosync_conf: /etc/pve/corosync.conf
-cluster_join_key_comment: ansible-cluster-join

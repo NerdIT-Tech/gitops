@@ -32,16 +32,19 @@
 - name: Guard and reboot
   when: __reboot_needed | bool
   block:
-    - name: List the VMs
-      ansible.builtin.command: qm list
-      register: __reboot_vms
-      changed_when: false
-      check_mode: false
-
-    - name: List the containers
-      ansible.builtin.command: pct list
-      register: __reboot_containers
-      changed_when: false
+    # A Node that is not in a Cluster yet does not know the API token, so this
+    # read logs in as root with the password from the Secrets file.
+    - name: List the Guests of the Node
+      community.proxmox.proxmox_vm_info:
+        api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ reboot_root_password }}"
+        # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+        validate_certs: false
+        node: "{{ inventory_hostname_short | lower }}"
+      delegate_to: localhost
+      become: false
+      register: __reboot_guests
       check_mode: false
 
     - name: Look for a Cluster configuration on the Node
@@ -69,7 +72,7 @@
       ansible.builtin.set_fact:
         __reboot_refusals: >-
           {{ reboot_allow | bool
-             | reboot_refusals(__reboot_vms.stdout, __reboot_containers.stdout,
+             | reboot_refusals(__reboot_guests.proxmox_vms,
                                __reboot_corosync.stat.exists,
                                __reboot_status.cluster_status | default([])
                                | cluster_state(__reboot_qdevice_db.stat.exists)) }}

@@ -21,12 +21,7 @@
 - name: Register the QDevice from the seed Node
   when: inventory_hostname in groups[qdevice_seed_group]
   block:
-    - name: Look for a registered QDevice on the seed Node
-      ansible.builtin.stat:
-        path: /etc/corosync/qdevice/net/nssdb
-      register: qdevice_db
-
+    # The API cannot register a QDevice, so this custom module wraps the CLI.
     - name: Register the QDevice when none is registered
-      ansible.builtin.command: "pvecm qdevice setup {{ qdevice_address | quote }}"
-      when: not qdevice_db.stat.exists
-      changed_when: true
+      pve_qdevice:
+        address: "{{ qdevice_address }}"

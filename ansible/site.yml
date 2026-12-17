@@ -44,9 +44,12 @@
 - name: Reboot
   hosts: nodes
   serial: 1
+  vars_files:
+    - vars/shared.yml
   roles:
     - role: reboot
       tags: [reboot]
+      reboot_root_password: "{{ proxmox_root_password }}"
 
 - name: Join
   hosts: nodes
@@ -56,6 +59,7 @@
   roles:
     - role: cluster
       tags: [cluster]
+      cluster_root_password: "{{ proxmox_root_password }}"
       cluster_seed_group: "{{ seed_group }}"
 
 - name: ZFS

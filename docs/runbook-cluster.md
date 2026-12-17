@@ -68,9 +68,9 @@ The second Node is already named `pve02`. Keep every host name lowercase.
 
 ## 2. Create the Cluster and 3. join pve02 (one Ansible run)
 
-The `cluster` role in the Join play does both steps. pve01 is the Seed. The role runs `pvecm create` there when pve01 is in no Cluster, then joins pve02 with `pvecm add --use_ssh`. It needs no root password: it installs a temporary key and removes it after the join. pve02 must be empty, because a Node with Guests cannot join.
+The `cluster` role in the Join play does both steps. pve01 is the Seed. The role creates the Cluster there through the Proxmox API when pve01 is in no Cluster, then joins pve02 the same way. Both calls sign in as root with `PROXMOX_ROOT_PASSWORD` from the Secrets file, which must be the same on both Nodes. pve02 must be empty, because a Node with Guests cannot join.
 
-1. Confirm that pve02 has no Guests: `qm list` and `pct list` print nothing.
+1. Confirm that pve02 has no Guests. The role also checks this and refuses to join otherwise.
 2. Run `mise run check`, then `mise run configure`. Set the Cluster name first as `cluster_name` in `ansible/vars/shared.yml`. You cannot change it later.
 3. Run `mise run cluster-check`. Both Nodes must be members.
 
@@ -93,8 +93,8 @@ A registered QDevice blocks a later join. To add a third Node, remove the QDevic
 The `zfs` role creates the pool on each Node and defines the Cluster-wide storage once, from the Seed. The pool has the same name on every Node (`zfs_storage_name` in `ansible/vars/shared.yml`), because shared storage and replication need it.
 
 1. Per Node, copy `ansible/inventory/host_vars/pve01.yml.example` to `ansible/inventory/host_vars/pve01.yml` (and `pve02.yml`). Set `zfs_layout` and `zfs_disks`. Find the real `/dev/disk/by-id/` paths with `ls -l /dev/disk/by-id/ | grep -v -- -part` on each Node. Both Nodes need the same disk layout.
-2. Run `mise run check -- --tags zfs -e zfs_create_pool=true`, then the same with `configure`. The role refuses to create a pool unless every disk has no partitions and no filesystem, RAID or ZFS signature. Wipe a disk yourself if you are sure it holds nothing you need. An existing pool of the same name is left alone, and the role fails if its layout differs from the inventory.
-3. Check that `pvesm status` shows the storage as active on both Nodes.
+2. Run `mise run check -- --tags zfs -e zfs_create_pool=true`, then the same with `configure`. The `pve_zfs_pool` module refuses to create a pool unless every disk is unused and has no partition table and no partitions. Wipe a disk yourself if you are sure it holds nothing you need. An existing pool of the same name is left alone, and the role fails if its layout differs from the inventory.
+3. Run `mise run cluster-check`. It asserts that the storage is active on each Node.
 
 The role defines the storage only when every Node has the pool, and it skips an existing storage. Do not define the storage again on pve02: the Cluster configuration is shared, so a second definition replaces the first.
 

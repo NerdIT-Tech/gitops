@@ -24,3 +24,9 @@ cluster_name: pve-cluster
 # Whether this run turns the firewall on. Keep it false here and pass
 # -e firewall_enable_switch=true for one run, after docs/first-run.md.
 firewall_enable_switch: false
+# Root password of the Nodes, from PROXMOX_ROOT_PASSWORD in the Secrets file. The
+# reboot and cluster roles log in as root with it, because a Node that is not in
+# the Cluster yet does not know the API token. It must be the same on every Node.
+# It is deliberately not PROXMOX_PASSWORD: the collection modules read that
+# variable and would then log in as root instead of with the token.
+proxmox_root_password: "{{ lookup('ansible.builtin.env', 'PROXMOX_ROOT_PASSWORD') }}"

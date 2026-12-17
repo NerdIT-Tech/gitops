@@ -2,9 +2,7 @@
 
 The roles read the Cluster with the community.proxmox modules
 (proxmox_cluster_status_info) and pass the `cluster_status` list to a filter
-here. cluster-check.yml also passes the `data` list of
-`GET /nodes/<node>/storage`. The filters return plain data, so playbooks and
-roles decide on values and never on raw responses. The
+here. The filters return plain data, so playbooks and roles decide on values and never on raw responses. The
 tests are in ansible/test-cluster-status-parsing.yml.
 
 What the API does not report, this module derives, and the derivation lives
@@ -56,27 +54,10 @@ def cluster_state(entries: list, qdevice_registered: bool = False) -> dict:
     }
 
 
-def storage_state(entries: list) -> dict:
-    """Read the `data` list of `GET /nodes/<node>/storage`.
-
-    Returns a mapping of storage name to `type` and `status`, where `status` is
-    `active` or `inactive`.
-    """
-    return {
-        e["storage"]: {
-            "type": e.get("type"),
-            "status": "active" if e.get("active") else "inactive",
-        }
-        for e in entries or []
-        if e.get("storage")
-    }
-
-
 class FilterModule:
     """Register the filters."""
 
     def filters(self) -> dict:
         return {
             "cluster_state": cluster_state,
-            "storage_state": storage_state,
         }

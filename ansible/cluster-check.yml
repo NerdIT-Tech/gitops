@@ -14,8 +14,6 @@
   vars:
     cluster_check_expected_votes: "{{ groups[nodes_group] | length + groups[qdevice_group] | length }}"
     cluster_check_survivor: false
-    proxmox_api_authorization: >-
-      PVEAPIToken={{ lookup('ansible.builtin.env', 'PROXMOX_USER') }}!{{ lookup('ansible.builtin.env', 'PROXMOX_TOKEN_ID') }}={{ lookup('ansible.builtin.env', 'PROXMOX_TOKEN_SECRET') }}
   tasks:
     - name: Gather the addresses of the Node
       ansible.builtin.setup:
@@ -41,20 +39,16 @@
       check_mode: false
 
     # No community.proxmox module reports whether a storage is active on one
-    # Node (proxmox_storage_info lists the configuration), so this read calls
-    # the API directly with the Ansible token.
-    - name: Read the storage status from the API
-      ansible.builtin.uri:
-        url: "https://{{ hostvars[inventory_hostname].ansible_host }}:8006/api2/json/nodes/{{ inventory_hostname_short | lower }}/storage"
-        headers:
-          Authorization: "{{ proxmox_api_authorization }}"
+    # Node (proxmox_storage_info lists the configuration), so a custom module does.
+    - name: Read the storage status of the Node
+      pve_node_storage_info:
+        api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
         validate_certs: false
+        node: "{{ inventory_hostname_short | lower }}"
       delegate_to: localhost
       become: false
       register: cluster_check_storage_out
-      changed_when: false
       check_mode: false
-      no_log: true
 
     - name: Read the clock status
       ansible.builtin.command: chronyc tracking
@@ -72,7 +66,7 @@
     - name: Parse the command output
       ansible.builtin.set_fact:
         cluster_check_cluster: "{{ cluster_check_status_out.cluster_status | cluster_state(cluster_check_qdevice_db.stat.exists) }}"
-        cluster_check_storage: "{{ cluster_check_storage_out.json.data | storage_state }}"
+        cluster_check_storage: "{{ cluster_check_storage_out.storages }}"
         cluster_check_clock: "{{ cluster_check_chrony_out.stdout | cluster_check_chrony }}"
         cluster_check_resolved: "{{ cluster_check_getent_out.stdout | cluster_check_address }}"
 

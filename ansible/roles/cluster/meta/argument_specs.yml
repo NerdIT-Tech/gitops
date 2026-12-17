@@ -3,12 +3,18 @@ argument_specs:
   main:
     short_description: Create the Cluster on the seed Node and join the other Nodes
     description:
-      - On the seed Node, runs pvecm create when no Cluster exists yet.
-      - On any other Node, runs pvecm add --use_ssh against the seed Node when
-        the Node is not a member yet.
+      - On the seed Node, creates the Cluster through the Proxmox API when none exists yet.
+      - On any other Node, joins it to the seed Node's Cluster through the API
+        when the Node is not a member yet.
+      - Logs in as root with one password for every Node, because the create and
+        join endpoints need it and a new Node does not know the API token.
       - Refuses to join a Node that has Guests, and refuses while a QDevice is
         registered.
     options:
+      cluster_root_password:
+        description: Root password of the Nodes. It must be the same on every Node.
+        type: str
+        required: true
       cluster_name:
         description: Name of the Cluster. It cannot be changed after creation.
         type: str
@@ -21,7 +27,3 @@ argument_specs:
         description: Path of the corosync configuration that exists once the Node is in a Cluster.
         type: str
         default: /etc/pve/corosync.conf
-      cluster_join_key_comment:
-        description: Comment on the temporary key that the joining Node uses to reach the seed Node.
-        type: str
-        default: ansible-cluster-join

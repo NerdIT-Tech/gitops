@@ -5,101 +5,36 @@
     fail_msg: zfs_pool_name must not be empty.
     quiet: true
 
-- name: Read the imported pools
-  ansible.builtin.command: zpool list -H -o name
-  register: zfs_pool_list
-  changed_when: false
+- name: Resolve each disk to the device it points to
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop: "{{ zfs_disks }}"
+  register: zfs_resolved
   check_mode: false
+
+- name: Create the pool when it is missing, or check the one that exists
+  # The module refuses to change an existing pool and to use a disk that is not empty.
+  pve_zfs_pool:
+    api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
+    # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+    validate_certs: false
+    node: "{{ inventory_hostname_short | lower }}"
+    name: "{{ zfs_pool_name }}"
+    layout: "{{ zfs_layout }}"
+    devices: "{{ zfs_disks }}"
+    resolved: >-
+      {{ dict(zfs_resolved.results | map(attribute='item')
+      | zip(zfs_resolved.results | map(attribute='stat') | map(attribute='lnk_source', default=none))) }}
+    allow_create: "{{ zfs_create_pool }}"
+    ashift: "{{ zfs_ashift }}"
+  delegate_to: localhost
+  become: false
+  register: zfs_pool
 
 - name: Record whether the pool exists on this Node
   ansible.builtin.set_fact:
-    zfs_pool_present: "{{ zfs_pool_name in (zfs_pool_list.stdout | zfs_pool_names) }}"
-
-- name: Compare an existing pool with the inventory
-  when: zfs_pool_present and zfs_disks | length > 0
-  block:
-    - name: Read the pool layout
-      ansible.builtin.command: "zpool status -P {{ zfs_pool_name | quote }}"
-      register: zfs_pool_status
-      changed_when: false
-      check_mode: false
-
-    - name: Fail when the pool differs from the inventory
-      vars:
-        zfs_found: "{{ zfs_pool_status.stdout | zfs_pool_layout }}"
-      ansible.builtin.assert:
-        that:
-          - zfs_found.layout == zfs_layout
-          - zfs_found.disks == (zfs_disks | sort)
-        fail_msg: >-
-          Pool {{ zfs_pool_name }} exists as {{ zfs_found.layout }} on
-          {{ zfs_found.disks }}, but the inventory says {{ zfs_layout }} on
-          {{ zfs_disks | sort }}. The role never changes an existing pool.
-        quiet: true
-
-- name: Create the pool
-  when: zfs_create_pool and not zfs_pool_present
-  block:
-    - name: Fail when the disk list does not fit the layout
-      ansible.builtin.assert:
-        that:
-          - zfs_disks | length >= (zfs_layout | zfs_min_disks)
-          - zfs_layout != 'single' or zfs_disks | length == 1
-          - zfs_disks | unique | length == zfs_disks | length
-          - zfs_disks | reject('match', '^/dev/disk/by-id/[^/]+$') | list | length == 0
-        fail_msg: >-
-          Layout {{ zfs_layout }} needs {{ zfs_layout | zfs_min_disks }} or more
-          unique disks (exactly one for single), each a /dev/disk/by-id/<id>
-          path. zfs_disks is {{ zfs_disks }}.
-        quiet: true
-
-    - name: Resolve each disk
-      ansible.builtin.command:
-        argv: [readlink, -e, "{{ item }}"]
-      loop: "{{ zfs_disks }}"
-      register: zfs_resolved
-      changed_when: false
-      check_mode: false
-
-    - name: Read the signatures on each disk
-      ansible.builtin.command:
-        argv: [wipefs, --noheadings, --parsable, "{{ item.stdout }}"]
-      loop: "{{ zfs_resolved.results }}"
-      loop_control:
-        label: "{{ item.item }}"
-      register: zfs_signatures
-      changed_when: false
-      check_mode: false
-
-    - name: Read the child devices of each disk
-      ansible.builtin.command:
-        argv: [lsblk, --noheadings, --list, --paths, --output, NAME, "{{ item.stdout }}"]
-      loop: "{{ zfs_resolved.results }}"
-      loop_control:
-        label: "{{ item.item }}"
-      register: zfs_children
-      changed_when: false
-      check_mode: false
-
-    - name: Fail unless every disk is empty
-      vars:
-        zfs_problems: "{{ zfs_disks | zfs_refusals(zfs_resolved.results, zfs_signatures.results, zfs_children.results) }}"
-      ansible.builtin.assert:
-        that: zfs_problems | length == 0
-        fail_msg: >-
-          Refusing to create {{ zfs_pool_name }}: {{ zfs_problems | join('; ') }}.
-          Wipe the disk yourself if you are sure, then run again.
-        quiet: true
-
-    - name: Create the pool
-      ansible.builtin.command:
-        argv: "{{ zfs_disks | zfs_create_argv(zfs_pool_name, zfs_layout, zfs_ashift) }}"
-      changed_when: true
-
-    - name: Record that the pool now exists
-      ansible.builtin.set_fact:
-        zfs_pool_present: true
-      when: not ansible_check_mode
+    zfs_pool_present: "{{ zfs_pool.exists }}"
 
 - name: Report a missing pool
   ansible.builtin.debug:
@@ -143,12 +78,17 @@
         quiet: true
 
     - name: Define the storage for every Node
-      ansible.builtin.command:
-        argv: >-
-          {{ ['pvesm', 'add', 'zfspool', zfs_pool_name,
-          '--pool', zfs_pool_name,
-          '--content', zfs_storage_content,
-          '--sparse', '1' if zfs_storage_sparse else '0',
-          '--nodes', groups[zfs_nodes_group] | map('regex_replace', '[.].*$', '') | map('lower') | sort | join(',')] }}
+      community.proxmox.proxmox_storage:
+        api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
+        validate_certs: false
+        state: present
+        name: "{{ zfs_pool_name }}"
+        type: zfspool
+        content: "{{ zfs_storage_content.split(',') }}"
+        nodes: "{{ groups[zfs_nodes_group] | map('regex_replace', '[.].*$', '') | map('lower') | sort }}"
+        zfspool_options:
+          pool: "{{ zfs_pool_name }}"
+          sparse: "{{ zfs_storage_sparse }}"
+      delegate_to: localhost
+      become: false
       when: zfs_storage_plan.action == 'define'
-      changed_when: true

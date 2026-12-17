@@ -1,6 +1,6 @@
 ---
 # Tests the Cluster status module against canned Proxmox API responses: the
-# `data` lists of GET /cluster/status and GET /nodes/<node>/storage. Needs no
+# `cluster_status` list of GET /cluster/status. Needs no
 # Node: it runs on localhost. Run by `mise run lint`.
 - name: Test the Cluster status module
   hosts: localhost
@@ -21,10 +21,6 @@
       - {type: node, id: node/pve02, name: pve02, nodeid: 2, ip: 192.168.1.12, local: 0, online: 0}
     standalone:
       - {type: node, id: node/pve01, name: pve01, ip: 192.168.1.11, local: 1, online: 1}
-    storages:
-      - {storage: local, type: dir, active: 1, enabled: 1}
-      - {storage: tank, type: zfspool, active: 1, enabled: 1}
-      - {storage: backup, type: pbs, active: 0, enabled: 1}
   tasks:
     - name: Read a healthy Cluster without a QDevice
       vars:
@@ -94,17 +90,4 @@
           - state.members == []
           - state.expected_votes == 0
           - state.quorum == 0
-        quiet: true
-
-    - name: Read the storages
-      vars:
-        found: "{{ storages | storage_state }}"
-      ansible.builtin.assert:
-        that:
-          - found.tank.type == 'zfspool'
-          - found.tank.status == 'active'
-          - found.local.type == 'dir'
-          - found.backup.status == 'inactive'
-          - "'missing' not in found"
-          - "[] | storage_state == {}"
         quiet: true
