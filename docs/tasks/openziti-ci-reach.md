@@ -16,7 +16,14 @@ The workflow is `.github/workflows/ziti-reach-test.yml`, and the login and forwa
 
 Replace `ctrl.example.net` with the VPS's DNS name.
 
-1. **VPS:** Install the controller (2.0 or later) and one edge router from the [Linux packages](https://netfoundry.io/docs/openziti/guides/deployments/linux/controller/deploy), with `ZITI_CTRL_ADVERTISED_ADDRESS=ctrl.example.net`. Open `1280/tcp` and `3022/tcp`.
+1. **EC2 host** (decided 2026-12-17: EC2, Linux packages, no Docker). Install the controller and router as in [section 8 of the VPS research](https://github.com/NerdIT-Tech/gitops/blob/research/openziti-vps/docs/research/openziti-vps.md#8-recommended-setup). Only the host differs:
+   1. **Instance:** Debian 13 from Debian's own AMIs (owner `136693071363`; check the ID on [wiki.debian.org/Cloud/AmazonEC2Image](https://wiki.debian.org/Cloud/AmazonEC2Image)). Use `t4g.micro` (arm64, 1 GiB) for the test or `t4g.small` (2 GiB) if it may become the real network. The OpenZiti packages are built for arm64. Use an 8 GiB encrypted `gp3` root volume and require IMDSv2 (`HttpTokens=required`). The instance needs no IAM role.
+   2. **Address:** Allocate an Elastic IP and associate it. GitHub runners have no IPv6, so IPv4 is required.
+   3. **Security group:** Allow `1280/tcp` and `3022/tcp` from `0.0.0.0/0`, and `22/tcp` from your own address only. Leave outbound open.
+   4. **Name:** Create an `A` record for `ctrl.example.net` pointing at the Elastic IP. The name goes into the PKI and every enrollment, so use the permanent one if the host may stay. For a throwaway, the Elastic IP's own `ec2-…compute.amazonaws.com` name works too.
+   5. **Baseline:** Debian AMIs log in as `admin` with key-only SSH. Check that `unattended-upgrades` is on. The security group is the firewall; nftables on the host is optional.
+   6. **Install and bootstrap:** Follow research section 8, steps 4–10: the repo, pinned and held 2.0.9 packages, controller bootstrap (save the admin password in the Vault), and the router created with `--tunneler-enabled`.
+   7. **Backups (only if it stays):** Add an EBS snapshot policy (Data Lifecycle Manager) on top of `ziti fabric db snapshot`. Restore from the database snapshot, not from a copy of the live file.
 
 2. **Echo target** on the VPS, loopback only:
 
@@ -47,7 +54,7 @@ Replace `ctrl.example.net` with the VPS's DNS name.
 
    Both enroll flags stay off (the CLI default), so no job can create an identity.
 
-4. **Host the service in `run-host` mode**, as the Nodes would:
+4. **Host the service in `run-host` mode**, as the Nodes would. Install `ziti-edge-tunnel=1.22.1` from the `jammy` suite. This step also shows whether it installs on Debian 13 (on arm64 here), the base of current Proxmox, which is an open check for the Nodes. If it doesn't, the router can host the echo service through its built-in tunneler instead. Record which way you went.
 
    ```sh
    sudo ziti-edge-tunnel enroll -j ziti-test-host.jwt -i /opt/openziti/etc/identities/ziti-test-host.json
