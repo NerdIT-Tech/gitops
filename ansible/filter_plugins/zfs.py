@@ -79,6 +79,95 @@ def zfs_disk_problems(disk: str, wipefs_out: str, lsblk_out: str) -> list:
     return problems
 
 
+def _disk_of(result):
+    """Return the disk a registered loop result belongs to.
+
+    A result's `item` is the disk, or the previous loop's result when loops
+    chain; follow `item` down to the disk string.
+    """
+    item = result.get("item") if isinstance(result, dict) else None
+    while isinstance(item, dict):
+        item = item.get("item")
+    return item
+
+
+def _stdout_by_disk(results) -> dict:
+    """Map each disk to the stdout of its result, whatever the list order."""
+    return {_disk_of(r): r.get("stdout", "") for r in results or [] if isinstance(r, dict)}
+
+
+def zfs_refusals(disks: list, resolved: list, signatures: list, children: list) -> list:
+    """Return every reason the role must refuse to create the pool.
+
+    `disks` is the inventory disk list. The three result lists are the
+    registered `.results` of the per-disk loops (`readlink`, `wipefs`,
+    `lsblk`). The filter pairs them by disk, not by position, so their order
+    does not matter. A disk with no output in any list is a refusal, because
+    an unchecked disk is not known to be empty. An empty list means every
+    disk is empty.
+    """
+    resolved_by = _stdout_by_disk(resolved)
+    signatures_by = _stdout_by_disk(signatures)
+    children_by = _stdout_by_disk(children)
+    problems = []
+    for disk in disks:
+        if not resolved_by.get(disk, "").strip():
+            problems.append(f"{disk} was not resolved to a device")
+        if disk not in signatures_by or disk not in children_by:
+            problems.append(f"{disk} was not checked for signatures and child devices")
+            continue
+        problems += zfs_disk_problems(disk, signatures_by[disk], children_by[disk])
+    return problems
+
+
+def zfs_create_argv(disks: list, pool: str, layout: str, ashift: int = 0) -> list:
+    """Return the `zpool create` argv for the pool."""
+    argv = ["zpool", "create"]
+    if int(ashift) > 0:
+        argv += ["-o", f"ashift={int(ashift)}"]
+    argv.append(pool)
+    if layout != "single":
+        argv.append(layout)
+    return argv + list(disks)
+
+
+def zfs_nodes_without_pool(nodes: list, hostvars) -> list:
+    """Return the Nodes whose `zfs_pool_present` fact is false or not set yet."""
+    missing = []
+    for node in nodes:
+        try:
+            present = hostvars[node].get("zfs_pool_present")
+        except (KeyError, TypeError, AttributeError):
+            present = None
+        if present is not True:
+            missing.append(node)
+    return missing
+
+
+def zfs_storage_action(storage_type: str, nodes_without_pool: list, create_pool: bool) -> dict:
+    """Decide what to do about the Cluster-wide storage.
+
+    Returns `action` and `reason`. `keep`: a zfspool storage exists, change
+    nothing. `refuse`: a storage of another type has the name, or a Node lacks
+    the pool and the role is not creating it. `wait`: a Node lacks the pool but
+    the role is creating it, so define the storage on a later run. `define`:
+    no storage exists and every Node has the pool.
+    """
+    if storage_type == "zfspool":
+        return {"action": "keep", "reason": ""}
+    if storage_type:
+        return {"action": "refuse", "reason": f"a storage of that name has type {storage_type}"}
+    if nodes_without_pool and not create_pool:
+        return {
+            "action": "refuse",
+            "reason": f"the pool is missing on {', '.join(nodes_without_pool)}; "
+            "create it there first (zfs_create_pool=true)",
+        }
+    if nodes_without_pool:
+        return {"action": "wait", "reason": ""}
+    return {"action": "define", "reason": ""}
+
+
 def zfs_pool_names(text: str) -> list:
     """Parse `zpool list -H -o name` into a list of pool names."""
     return [line.strip() for line in text.splitlines() if line.strip()]
@@ -105,6 +194,10 @@ class FilterModule:
         return {
             "zfs_pool_layout": zfs_pool_layout,
             "zfs_disk_problems": zfs_disk_problems,
+            "zfs_refusals": zfs_refusals,
+            "zfs_create_argv": zfs_create_argv,
+            "zfs_nodes_without_pool": zfs_nodes_without_pool,
+            "zfs_storage_action": zfs_storage_action,
             "zfs_pool_names": zfs_pool_names,
             "zfs_storage_type": zfs_storage_type,
             "zfs_min_disks": zfs_min_disks,

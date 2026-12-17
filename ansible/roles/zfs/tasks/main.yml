@@ -83,26 +83,17 @@
 
     - name: Fail unless every disk is empty
       vars:
-        zfs_problems: "{{ item.item | zfs_disk_problems(zfs_signatures.results[idx].stdout, zfs_children.results[idx].stdout) }}"
+        zfs_problems: "{{ zfs_disks | zfs_refusals(zfs_resolved.results, zfs_signatures.results, zfs_children.results) }}"
       ansible.builtin.assert:
         that: zfs_problems | length == 0
         fail_msg: >-
           Refusing to create {{ zfs_pool_name }}: {{ zfs_problems | join('; ') }}.
           Wipe the disk yourself if you are sure, then run again.
         quiet: true
-      loop: "{{ zfs_resolved.results }}"
-      loop_control:
-        index_var: idx
-        label: "{{ item.item }}"
 
     - name: Create the pool
       ansible.builtin.command:
-        argv: >-
-          {{ ['zpool', 'create']
-          + (['-o', 'ashift=' ~ zfs_ashift] if zfs_ashift | int > 0 else [])
-          + [zfs_pool_name]
-          + ([] if zfs_layout == 'single' else [zfs_layout])
-          + zfs_disks }}
+        argv: "{{ zfs_disks | zfs_create_argv(zfs_pool_name, zfs_layout, zfs_ashift) }}"
       changed_when: true
 
     - name: Record that the pool now exists
@@ -123,12 +114,7 @@
   block:
     - name: Find the Nodes that lack the pool
       ansible.builtin.set_fact:
-        zfs_nodes_without_pool: >-
-          {{ (groups[zfs_nodes_group] | map('extract', hostvars)
-          | rejectattr('zfs_pool_present', 'defined') | map(attribute='inventory_hostname') | list)
-          + (groups[zfs_nodes_group] | map('extract', hostvars)
-          | selectattr('zfs_pool_present', 'defined') | rejectattr('zfs_pool_present')
-          | map(attribute='inventory_hostname') | list) }}
+        zfs_nodes_without_pool: "{{ groups[zfs_nodes_group] | zfs_nodes_without_pool(hostvars) }}"
 
     - name: Read the Proxmox storages
       ansible.builtin.command: pvesm status
@@ -136,22 +122,15 @@
       changed_when: false
       check_mode: false
 
-    - name: Fail when a storage of that name has another type
-      ansible.builtin.assert:
-        that: (zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name)) in ['', 'zfspool']
-        fail_msg: >-
-          A storage named {{ zfs_pool_name }} exists with type
-          {{ zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name) }}.
-        quiet: true
+    - name: Decide what to do about the storage
+      ansible.builtin.set_fact:
+        zfs_storage_plan: "{{ zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name) | zfs_storage_action(zfs_nodes_without_pool, zfs_create_pool) }}"
 
-    - name: Fail when a Node lacks the pool and the storage is not defined
+    - name: Fail when the storage cannot be defined
       ansible.builtin.assert:
-        that: zfs_nodes_without_pool | length == 0 or zfs_create_pool
-        fail_msg: >-
-          The pool {{ zfs_pool_name }} is missing on {{ zfs_nodes_without_pool }}.
-          Create it there first (zfs_create_pool=true), then run again.
+        that: zfs_storage_plan.action != 'refuse'
+        fail_msg: "Storage {{ zfs_pool_name }}: {{ zfs_storage_plan.reason }}."
         quiet: true
-      when: (zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name)) == ''
 
     - name: Define the storage for every Node
       ansible.builtin.command:
@@ -161,7 +140,5 @@
           '--content', zfs_storage_content,
           '--sparse', '1' if zfs_storage_sparse else '0',
           '--nodes', groups[zfs_nodes_group] | map('regex_replace', '[.].*$', '') | map('lower') | sort | join(',')] }}
-      when:
-        - (zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name)) == ''
-        - zfs_nodes_without_pool | length == 0
+      when: zfs_storage_plan.action == 'define'
       changed_when: true

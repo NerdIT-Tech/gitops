@@ -121,3 +121,74 @@
           - ('mirror' | zfs_min_disks) == 2
           - ('raidz1' | zfs_min_disks) == 3
           - ('stripe' | zfs_min_disks) == 0
+
+    - name: Refuse on any non-empty disk, whatever the result order
+      vars:
+        disks: [/dev/disk/by-id/ata-A, /dev/disk/by-id/ata-B, /dev/disk/by-id/ata-C]
+        resolved:
+          - {item: /dev/disk/by-id/ata-A, stdout: /dev/sda}
+          - {item: /dev/disk/by-id/ata-B, stdout: /dev/sdb}
+          - {item: /dev/disk/by-id/ata-C, stdout: /dev/sdc}
+        sigs_clean:
+          - {item: {item: /dev/disk/by-id/ata-A}, stdout: ''}
+          - {item: {item: /dev/disk/by-id/ata-B}, stdout: ''}
+          - {item: {item: /dev/disk/by-id/ata-C}, stdout: ''}
+        sigs_b_used:
+          - {item: {item: /dev/disk/by-id/ata-C}, stdout: ''}
+          - {item: {item: /dev/disk/by-id/ata-B}, stdout: "0x0,zfs_member\n"}
+          - {item: {item: /dev/disk/by-id/ata-A}, stdout: ''}
+        kids:
+          - {item: {item: /dev/disk/by-id/ata-A}, stdout: "/dev/sda\n"}
+          - {item: {item: /dev/disk/by-id/ata-B}, stdout: "/dev/sdb\n"}
+          - {item: {item: /dev/disk/by-id/ata-C}, stdout: "/dev/sdc\n"}
+      ansible.builtin.assert:
+        that:
+          - disks | zfs_refusals(resolved, sigs_clean, kids) == []
+          - disks | zfs_refusals(resolved, sigs_clean | reverse | list, kids | reverse | list) == []
+          - (disks | zfs_refusals(resolved, sigs_b_used, kids)) | length == 1
+          - (disks | zfs_refusals(resolved, sigs_b_used, kids))[0] is search('ata-B')
+          - (disks | zfs_refusals(resolved, sigs_b_used, kids | reverse | list)) | length == 1
+
+    - name: Refuse a disk that was not checked
+      vars:
+        disks: [/dev/disk/by-id/ata-A, /dev/disk/by-id/ata-B]
+        resolved:
+          - {item: /dev/disk/by-id/ata-A, stdout: /dev/sda}
+          - {item: /dev/disk/by-id/ata-B, stdout: /dev/sdb}
+        only_a:
+          - {item: {item: /dev/disk/by-id/ata-A}, stdout: ''}
+        both:
+          - {item: {item: /dev/disk/by-id/ata-A}, stdout: ''}
+          - {item: {item: /dev/disk/by-id/ata-B}, stdout: ''}
+      ansible.builtin.assert:
+        that:
+          - (disks | zfs_refusals(resolved, only_a, both)) | length == 1
+          - (disks | zfs_refusals(resolved, both, only_a)) | length == 1
+          - (disks | zfs_refusals([], both, both)) | length == 2
+          - (disks | zfs_refusals(resolved, [], [])) | length == 2
+
+    - name: Build the create argv
+      ansible.builtin.assert:
+        that:
+          - (['/dev/disk/by-id/a'] | zfs_create_argv('tank', 'single', 0)) == ['zpool', 'create', 'tank', '/dev/disk/by-id/a']
+          - (['/dev/disk/by-id/a', '/dev/disk/by-id/b'] | zfs_create_argv('tank', 'mirror', 12)) == ['zpool', 'create', '-o', 'ashift=12', 'tank', 'mirror', '/dev/disk/by-id/a', '/dev/disk/by-id/b']
+
+    - name: Find the Nodes without the pool, with missing facts
+      vars:
+        fake_hostvars:
+          pve01: {zfs_pool_present: true}
+          pve02: {zfs_pool_present: false}
+          pve03: {}
+      ansible.builtin.assert:
+        that:
+          - (['pve01', 'pve02', 'pve03', 'pve04'] | zfs_nodes_without_pool(fake_hostvars)) == ['pve02', 'pve03', 'pve04']
+          - (['pve01'] | zfs_nodes_without_pool(fake_hostvars)) == []
+
+    - name: Decide the storage action
+      ansible.builtin.assert:
+        that:
+          - ('zfspool' | zfs_storage_action(['pve02'], false)).action == 'keep'
+          - ('dir' | zfs_storage_action([], true)).action == 'refuse'
+          - ('' | zfs_storage_action(['pve02'], false)).action == 'refuse'
+          - ('' | zfs_storage_action(['pve02'], true)).action == 'wait'
+          - ('' | zfs_storage_action([], false)).action == 'define'
