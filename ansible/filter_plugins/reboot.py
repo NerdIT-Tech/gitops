@@ -1,7 +1,8 @@
-"""Decisions for the reboot role.
+"""The reboot decision for the reboot role.
 
-Each filter is a pure function, so the role asserts on values and the unit test
-in ansible/test-reboot-parsing.yml covers them with canned input.
+The role gathers raw facts and passes them to `reboot_refusals`, a pure
+function that returns the reasons not to reboot. The unit test in
+ansible/test-reboot-parsing.yml covers it with canned input.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ def _field(text: str, label: str) -> str:
     return match.group(1) if match else ""
 
 
-def quorum_survives_reboot(pvecm_status: str, node_votes: int = 1) -> bool:
+def _quorum_survives_reboot(pvecm_status: str, node_votes: int = 1) -> bool:
     """Return whether the Cluster keeps quorum while one Node is down.
 
     Reads `pvecm status`. The Cluster must be quorate now, and the votes left
@@ -31,7 +32,7 @@ def quorum_survives_reboot(pvecm_status: str, node_votes: int = 1) -> bool:
     return int(total) - int(node_votes) >= int(quorum[0])
 
 
-def running_guest_count(*listings: str) -> int:
+def _running_guest_count(*listings: str) -> int:
     """Return how many Guests are running in `qm list` and `pct list` output.
 
     Both listings have a STATUS column; a line counts when it holds `running`
@@ -45,11 +46,37 @@ def running_guest_count(*listings: str) -> int:
     return count
 
 
+def reboot_refusals(
+    reboot_allow: bool,
+    qm_list: str,
+    pct_list: str,
+    has_cluster: bool,
+    pvecm_status: str = "",
+) -> list[str]:
+    """Return the reasons not to reboot this Node; an empty list means go ahead.
+
+    Args:
+        reboot_allow: The operator's opt-in flag.
+        qm_list: Output of `qm list`.
+        pct_list: Output of `pct list`.
+        has_cluster: Whether the Node has a Cluster configuration. Without
+            one, quorum does not apply and `pvecm_status` is ignored.
+        pvecm_status: Output of `pvecm status`, or empty when unavailable.
+            With a Cluster, empty text counts as no quorum.
+    """
+    reasons = []
+    if not reboot_allow:
+        reasons.append("reboot_allow is not true")
+    running = _running_guest_count(qm_list, pct_list)
+    if running > 0:
+        reasons.append(f"the Node runs {running} Guest(s); stop them by hand first")
+    if has_cluster and not _quorum_survives_reboot(pvecm_status):
+        reasons.append("the Cluster would lose quorum while this Node is down")
+    return reasons
+
+
 class FilterModule:
     """Register the filters."""
 
     def filters(self) -> dict:
-        return {
-            "quorum_survives_reboot": quorum_survives_reboot,
-            "running_guest_count": running_guest_count,
-        }
+        return {"reboot_refusals": reboot_refusals}
