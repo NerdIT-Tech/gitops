@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+# The Proxmox web UI logs failed logins through pvedaemon, not pveproxy.
+[Definition]
+failregex = pvedaemon\[.*authentication (verification )?failure; rhost=<HOST> user=.* msg=.*
+ignoreregex =
+journalmatch = _SYSTEMD_UNIT=pvedaemon.service

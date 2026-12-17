@@ -74,6 +74,7 @@ run = [
   "ansible-playbook -i localhost, ansible/test-cluster-check-parsing.yml",
   "ansible-playbook -i localhost, ansible/test-zfs-parsing.yml",
   "ansible-playbook -i localhost, ansible/test-node-names.yml",
+  "ansible-playbook -i localhost, ansible/test-reboot-parsing.yml",
   "gitleaks detect --no-banner",
 ]
 

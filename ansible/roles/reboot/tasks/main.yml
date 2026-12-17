@@ -1,0 +1,86 @@
+---
+- name: Look for the reboot-required marker
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: __reboot_marker
+
+- name: Read the running kernel
+  ansible.builtin.command: uname -r
+  register: __reboot_running
+  changed_when: false
+  check_mode: false
+
+- name: Read the newest installed kernel
+  ansible.builtin.shell:
+    cmd: set -o pipefail && ls -1 /boot/vmlinuz-* | sed 's|^/boot/vmlinuz-||' | sort -V | tail -n 1
+    executable: /bin/bash
+  register: __reboot_newest
+  changed_when: false
+  check_mode: false
+
+- name: Work out whether a reboot is needed
+  ansible.builtin.set_fact:
+    __reboot_needed: >-
+      {{ __reboot_marker.stat.exists
+         or __reboot_running.stdout != __reboot_newest.stdout }}
+
+- name: Report that no reboot is needed
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} needs no reboot."
+  when: not __reboot_needed | bool
+
+- name: Guard and reboot
+  when: __reboot_needed | bool
+  block:
+    - name: List the VMs
+      ansible.builtin.command: qm list
+      register: __reboot_vms
+      changed_when: false
+      check_mode: false
+
+    - name: List the containers
+      ansible.builtin.command: pct list
+      register: __reboot_containers
+      changed_when: false
+      check_mode: false
+
+    - name: Look for a Cluster configuration on the Node
+      ansible.builtin.stat:
+        path: /etc/pve/corosync.conf
+      register: __reboot_corosync
+
+    - name: Read the Cluster status
+      ansible.builtin.command: pvecm status
+      register: __reboot_status
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      when: __reboot_corosync.stat.exists
+
+    - name: Collect the reasons not to reboot
+      ansible.builtin.set_fact:
+        __reboot_refusals: >-
+          {{ (['reboot_allow is not true']
+              if not reboot_allow | bool else [])
+             + (['the Node runs ' ~ (__reboot_vms.stdout | running_guest_count(__reboot_containers.stdout))
+                 ~ ' Guest(s); stop them by hand first']
+                if (__reboot_vms.stdout | running_guest_count(__reboot_containers.stdout)) > 0 else [])
+             + (['the Cluster would lose quorum while this Node is down']
+                if __reboot_corosync.stat.exists
+                   and not (__reboot_status.stdout | default('') | quorum_survives_reboot)
+                else []) }}
+
+    - name: Report why the Node is not rebooted
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} needs a reboot (running kernel
+          {{ __reboot_running.stdout }}, newest {{ __reboot_newest.stdout }}) but
+          is not rebooted: {{ __reboot_refusals | join('; ') }}.
+      when: __reboot_refusals | length > 0
+
+    - name: Reboot the Node
+      ansible.builtin.reboot:
+        reboot_timeout: "{{ reboot_timeout }}"
+      when:
+        - __reboot_refusals | length == 0
+        - not ansible_check_mode

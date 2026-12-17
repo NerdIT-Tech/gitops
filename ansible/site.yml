@@ -1,6 +1,6 @@
 ---
-# Six plays: Preflight, Baseline, Firewall, Join, ZFS and QDevice. Each is a
-# plain list of roles with one tag per role. The Firewall play is still empty.
+# Seven plays: Preflight, Baseline, Reboot, Join, ZFS, QDevice and Firewall. Each is a
+# plain list of roles with one tag per role.
 # Roles take their settings from inventory/group_vars/nodes/<role>.yml. Values
 # shared by several roles come from vars/shared.yml; each role entry maps them
 # to that role's own prefixed input.
@@ -15,6 +15,7 @@
       tags: [preflight]
       preflight_management_network: "{{ management_network }}"
       preflight_cluster_name: "{{ cluster_name }}"
+      preflight_firewall_enable: "{{ firewall_enable_switch }}"
 
 - name: Baseline
   hosts: nodes
@@ -29,6 +30,9 @@
     - role: ssh
       tags: [ssh]
       ssh_authorized_keys: "{{ ssh_public_keys }}"
+    - role: fail2ban
+      tags: [fail2ban]
+      fail2ban_ignore_networks: ["{{ management_network }}"]
     - role: repos
       tags: [repos]
     - role: upgrade
@@ -37,12 +41,12 @@
       tags: [chrony]
       chrony_server: "{{ time_server }}"
 
-- name: Firewall
+- name: Reboot
   hosts: nodes
   serial: 1
-  vars_files:
-    - vars/shared.yml
-  roles: []
+  roles:
+    - role: reboot
+      tags: [reboot]
 
 - name: Join
   hosts: nodes
@@ -74,3 +78,19 @@
     - role: qdevice
       tags: [qdevice]
       qdevice_address: "{{ qdevice_host_address }}"
+
+# Last, so both Nodes have joined and the QDevice is registered before any rule
+# can block their traffic. The rules are written with the switch off unless
+# firewall_enable is passed.
+- name: Firewall
+  hosts: nodes
+  serial: 1
+  vars_files:
+    - vars/shared.yml
+  roles:
+    - role: firewall
+      tags: [firewall]
+      firewall_management_network: "{{ management_network }}"
+      firewall_node_addresses: "{{ groups['nodes'] | map('extract', hostvars, 'ansible_host') | list }}"
+      firewall_enable: "{{ firewall_enable_switch }}"
+      firewall_write_cluster_file: "{{ inventory_hostname in groups['seed'] }}"

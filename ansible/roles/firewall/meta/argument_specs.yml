@@ -1,0 +1,32 @@
+---
+argument_specs:
+  main:
+    short_description: Write the Proxmox firewall files, and enable the firewall only on request
+    description:
+      - Writes the cluster-wide file from one Node and each Node's own file.
+      - Keeps the datacenter switch off unless firewall_enable is true.
+      - Writes no per-Guest file, so Guest traffic is never filtered by this role.
+    options:
+      firewall_management_network:
+        description: Network, in CIDR form, that may reach SSH, the web UI, and ping.
+        type: str
+        required: true
+      firewall_node_addresses:
+        description: Addresses of every Node. They may use the Cluster ports on each other.
+        type: list
+        elements: str
+        required: true
+      firewall_enable:
+        description:
+          - Whether to turn the datacenter firewall on.
+          - Pass it for one run with -e firewall_enable=true, after the first-run checklist.
+        type: bool
+        default: false
+      firewall_write_cluster_file:
+        description: Whether this host writes the cluster-wide file. Set it on one Node only, because /etc/pve is shared.
+        type: bool
+        default: false
+      firewall_dir:
+        description: Directory of the firewall files.
+        type: path
+        default: /etc/pve/firewall

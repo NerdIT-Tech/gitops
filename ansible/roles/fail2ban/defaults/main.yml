@@ -1,0 +1,6 @@
+---
+# fail2ban_ignore_networks has no default: the playbook passes the management
+# network, and the role fails when the list is empty.
+fail2ban_max_retry: 5
+fail2ban_find_time: 10m
+fail2ban_ban_time: 1h
