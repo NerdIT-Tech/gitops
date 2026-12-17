@@ -1,55 +1,61 @@
-"""Decisions for the reboot role.
+"""The reboot decision for the reboot role.
 
-Each filter is a pure function, so the role asserts on values and the unit test
-in ansible/test-reboot-parsing.yml covers them with canned input.
+The role gathers raw facts and passes them to `reboot_refusals`, a pure
+function that returns the reasons not to reboot. The unit test in
+ansible/test-reboot-parsing.yml covers it with canned input.
 """
 
 from __future__ import annotations
 
-import re
 
-
-def _field(text: str, label: str) -> str:
-    match = re.search(rf"^\s*{re.escape(label)}:\s*(.*?)\s*$", text, re.MULTILINE)
-    return match.group(1) if match else ""
-
-
-def quorum_survives_reboot(pvecm_status: str, node_votes: int = 1) -> bool:
+def _quorum_survives_reboot(status: dict, node_votes: int = 1) -> bool:
     """Return whether the Cluster keeps quorum while one Node is down.
 
-    Reads `pvecm status`. The Cluster must be quorate now, and the votes left
-    after this Node goes away must still reach the quorum value. Two Nodes
-    without a registered QDevice fail this check.
+    Takes the output of the `cluster_state` filter. The Cluster must be quorate
+    now, and the online votes left after this Node goes away must still reach
+    the quorum value. Two Nodes without a registered QDevice fail this check.
     """
-    total = _field(pvecm_status, "Total votes")
-    quorum = _field(pvecm_status, "Quorum").split()
-    flags = _field(pvecm_status, "Flags")
-    if not (total.isdigit() and quorum and quorum[0].isdigit()):
+    online = status.get("online_votes")
+    quorum = status.get("quorum")
+    if online is None or quorum is None or not status.get("quorate"):
         return False
-    if "Quorate" not in flags.split():
-        return False
-    return int(total) - int(node_votes) >= int(quorum[0])
+    return online - int(node_votes) >= quorum
 
 
-def running_guest_count(*listings: str) -> int:
-    """Return how many Guests are running in `qm list` and `pct list` output.
+def _running_guest_count(guests: list) -> int:
+    """Return how many Guests are running in the `proxmox_vms` list of proxmox_vm_info."""
+    return sum(1 for guest in guests or [] if guest.get("status") == "running")
 
-    Both listings have a STATUS column; a line counts when it holds `running`
-    as a whole word. The header line never does.
+
+def reboot_refusals(
+    reboot_allow: bool,
+    guests: list,
+    has_cluster: bool,
+    cluster: dict | None = None,
+) -> list[str]:
+    """Return the reasons not to reboot this Node; an empty list means go ahead.
+
+    Args:
+        reboot_allow: The operator's opt-in flag.
+        guests: The `proxmox_vms` list that proxmox_vm_info returns for the Node.
+        has_cluster: Whether the Node has a Cluster configuration. Without
+            one, quorum does not apply and `cluster` is ignored.
+        cluster: Output of the `cluster_state` filter, or None when unavailable.
+            With a Cluster, a missing state counts as no quorum.
     """
-    count = 0
-    for listing in listings:
-        for line in listing.splitlines():
-            if re.search(r"\srunning(\s|$)", line):
-                count += 1
-    return count
+    reasons = []
+    if not reboot_allow:
+        reasons.append("reboot_allow is not true")
+    running = _running_guest_count(guests)
+    if running > 0:
+        reasons.append(f"the Node runs {running} Guest(s); stop them by hand first")
+    if has_cluster and not _quorum_survives_reboot(cluster or {}):
+        reasons.append("the Cluster would lose quorum while this Node is down")
+    return reasons
 
 
 class FilterModule:
     """Register the filters."""
 
     def filters(self) -> dict:
-        return {
-            "quorum_survives_reboot": quorum_survives_reboot,
-            "running_guest_count": running_guest_count,
-        }
+        return {"reboot_refusals": reboot_refusals}

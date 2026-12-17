@@ -8,9 +8,10 @@ allows this change to the Cluster.
 
 - On the QDevice host (group `qdevice_host_group`): installs `corosync-qnetd`.
 - On every Node: installs `corosync-qdevice`.
-- On the seed Node (group `qdevice_seed_group`): runs
-  `pvecm qdevice setup <qdevice_address>`, but only when `pvecm status` shows no
-  QDevice. A second run changes nothing.
+- On the seed Node (group `qdevice_seed_group`): runs the `pve_qdevice` module,
+  which runs `pvecm qdevice setup <qdevice_address>` only when no QDevice
+  database exists. A second run changes nothing. The Proxmox API cannot register
+  a QDevice, so the module wraps the command ([ADR 0004](../../../docs/adr/0004-use-the-collection-then-custom-modules.md)).
 
 The QDevice host must accept root SSH from the seed Node, because
 `pvecm qdevice setup` copies keys over SSH. Bootstrap the QDevice host like a
@@ -24,5 +25,5 @@ a placeholder (`192.0.2.10`) until the QDevice host has a reserved IP.
 
 ## Check mode
 
-The status read is read-only and runs for real. Package installs are previewed.
-The registration is skipped in check mode, so check mode cannot show that step.
+Package installs are previewed, and `pve_qdevice` reports that it would register
+the QDevice without running the setup.

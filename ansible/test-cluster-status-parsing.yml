@@ -1,0 +1,93 @@
+---
+# Tests the Cluster status module against canned Proxmox API responses: the
+# `cluster_status` list of GET /cluster/status. Needs no
+# Node: it runs on localhost. Run by `mise run lint`.
+- name: Test the Cluster status module
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    healthy:
+      - {type: cluster, id: cluster, name: homelab, nodes: 2, quorate: 1, version: 2}
+      - {type: node, id: node/pve01, name: pve01, nodeid: 1, ip: 192.168.1.11, local: 1, online: 1}
+      - {type: node, id: node/pve02, name: pve02, nodeid: 2, ip: 192.168.1.12, local: 0, online: 1}
+    one_node_down:
+      - {type: cluster, id: cluster, name: homelab, nodes: 2, quorate: 1, version: 2}
+      - {type: node, id: node/pve01, name: pve01, nodeid: 1, ip: 192.168.1.11, local: 1, online: 1}
+      - {type: node, id: node/pve02, name: pve02, nodeid: 2, ip: 192.168.1.12, local: 0, online: 0}
+    not_quorate:
+      - {type: cluster, id: cluster, name: homelab, nodes: 2, quorate: 0, version: 2}
+      - {type: node, id: node/pve01, name: pve01, nodeid: 1, ip: 192.168.1.11, local: 1, online: 1}
+      - {type: node, id: node/pve02, name: pve02, nodeid: 2, ip: 192.168.1.12, local: 0, online: 0}
+    standalone:
+      - {type: node, id: node/pve01, name: pve01, ip: 192.168.1.11, local: 1, online: 1}
+  tasks:
+    - name: Read a healthy Cluster without a QDevice
+      vars:
+        state: "{{ healthy | cluster_state }}"
+      ansible.builtin.assert:
+        that:
+          - state.name == 'homelab'
+          - state.quorate
+          - state.members | length == 2
+          - (state.members | selectattr('local') | first).name == 'pve01'
+          - (state.members | selectattr('local') | first).ip == '192.168.1.11'
+          - not state.qdevice_registered
+          - state.expected_votes == 2
+          - state.online_votes == 2
+          - state.quorum == 2
+        quiet: true
+
+    - name: Count the QDevice vote when one is registered
+      vars:
+        state: "{{ healthy | cluster_state(true) }}"
+      ansible.builtin.assert:
+        that:
+          - state.qdevice_registered
+          - state.expected_votes == 3
+          - state.online_votes == 3
+          - state.quorum == 2
+        quiet: true
+
+    - name: Keep an offline Node in the list, without its vote
+      vars:
+        state: "{{ one_node_down | cluster_state(true) }}"
+      ansible.builtin.assert:
+        that:
+          - state.quorate
+          - state.members | length == 2
+          - state.members | rejectattr('online') | map(attribute='name') | list == ['pve02']
+          - state.expected_votes == 3
+          - state.online_votes == 2
+        quiet: true
+
+    - name: Read a Cluster that lost quorum
+      vars:
+        state: "{{ not_quorate | cluster_state }}"
+      ansible.builtin.assert:
+        that:
+          - not state.quorate
+          - state.online_votes == 1
+        quiet: true
+
+    - name: Report a Node that is in no Cluster as unnamed and not quorate
+      vars:
+        state: "{{ standalone | cluster_state }}"
+      ansible.builtin.assert:
+        that:
+          - state.name is none
+          - not state.quorate
+          - state.members | length == 1
+        quiet: true
+
+    - name: Read an empty response as no Cluster
+      vars:
+        state: "{{ [] | cluster_state }}"
+      ansible.builtin.assert:
+        that:
+          - state.name is none
+          - not state.quorate
+          - state.members == []
+          - state.expected_votes == 0
+          - state.quorum == 0
+        quiet: true

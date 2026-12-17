@@ -21,13 +21,7 @@
 - name: Register the QDevice from the seed Node
   when: inventory_hostname in groups[qdevice_seed_group]
   block:
-    - name: Read the Cluster status
-      ansible.builtin.command: pvecm status
-      register: qdevice_status
-      changed_when: false
-      check_mode: false
-
+    # The API cannot register a QDevice, so this custom module wraps the CLI.
     - name: Register the QDevice when none is registered
-      ansible.builtin.command: "pvecm qdevice setup {{ qdevice_address | quote }}"
-      when: qdevice_status.stdout is not search('\bQdevice\b')
-      changed_when: true
+      pve_qdevice:
+        address: "{{ qdevice_address }}"

@@ -75,30 +75,41 @@
           the Cluster.
         quiet: true
 
+    # The create endpoint needs more than a scoped token may do, so the module
+    # logs in as root with the password from the Secrets file.
     - name: Create the Cluster
-      ansible.builtin.command:
-        argv:
-          - pvecm
-          - create
-          - "{{ cluster_name }}"
-          - --link0
-          - "{{ ansible_host }}"
-      changed_when: true
+      community.proxmox.proxmox_cluster:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ cluster_root_password }}"
+        # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+        validate_certs: false
+        state: present
+        cluster_name: "{{ cluster_name }}"
+        link0: "{{ ansible_host }}"
+      delegate_to: localhost
+      become: false
 
 - name: Join the Cluster from a Node that is not the seed
   when: not cluster_is_seed and not cluster_conf.stat.exists
   block:
-    - name: Look for Guests on the Node
-      ansible.builtin.command: find /etc/pve/qemu-server/ /etc/pve/lxc/ -maxdepth 1 -name '*.conf'
-      register: cluster_guest_configs
-      changed_when: false
+    - name: List the Guests of the Node
+      community.proxmox.proxmox_vm_info:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ cluster_root_password }}"
+        validate_certs: false
+        node: "{{ inventory_hostname_short | lower }}"
+      delegate_to: localhost
+      become: false
+      register: cluster_guests
       check_mode: false
 
     - name: Fail when the Node has Guests
       ansible.builtin.assert:
-        that: cluster_guest_configs.stdout | length == 0
+        that: cluster_guests.proxmox_vms | length == 0
         fail_msg: >-
-          This Node has Guests ({{ cluster_guest_configs.stdout_lines | map('basename') | join(', ') }}).
+          This Node has Guests ({{ cluster_guests.proxmox_vms | map(attribute='vmid') | join(', ') }}).
           A Node with Guests cannot join, because joining overwrites /etc/pve.
         quiet: true
 
@@ -108,17 +119,31 @@
       register: cluster_seed_conf
       delegate_to: "{{ cluster_seed_name }}"
 
-    - name: Read the Cluster status on the seed Node
-      ansible.builtin.command: pvecm status
+    - name: Look for a registered QDevice on the seed Node
+      ansible.builtin.stat:
+        path: /etc/corosync/qdevice/net/nssdb
+      register: cluster_seed_qdevice_db
+      delegate_to: "{{ cluster_seed_name }}"
+
+    - name: Read the Cluster status of the seed Node
+      community.proxmox.proxmox_cluster_status_info:
+        api_host: "{{ hostvars[cluster_seed_name].ansible_host }}"
+        # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+        validate_certs: false
+      delegate_to: localhost
+      become: false
       register: cluster_seed_status
-      changed_when: false
       check_mode: false
       failed_when: false
-      delegate_to: "{{ cluster_seed_name }}"
+      when: cluster_seed_conf.stat.exists
+
+    - name: Parse the Cluster status of the seed Node
+      ansible.builtin.set_fact:
+        cluster_seed_state: "{{ cluster_seed_status.cluster_status | default([]) | cluster_state(cluster_seed_qdevice_db.stat.exists) }}"
 
     - name: Fail when the seed Node has no Cluster to join
       ansible.builtin.assert:
-        that: cluster_seed_conf.stat.exists and cluster_seed_status.rc == 0
+        that: cluster_seed_conf.stat.exists and cluster_seed_state.name is not none
         fail_msg: >-
           The seed Node {{ cluster_seed_name }} is not in a Cluster, so
           {{ inventory_hostname }} has nothing to join.
@@ -131,66 +156,45 @@
           The seed Node {{ cluster_seed_name }} has no Cluster yet, so check
           mode cannot preview the join. Run without --check after the seed
           Node creates the Cluster.
-      when: ansible_check_mode and cluster_seed_status.rc != 0
+      when: ansible_check_mode and cluster_seed_state.name is none
 
     - name: Fail when a QDevice is registered
       ansible.builtin.assert:
-        that: cluster_seed_status.stdout is not search('\bQdevice\b')
+        that: not cluster_seed_state.qdevice_registered
         fail_msg: >-
           A QDevice is registered with the Cluster. Remove it, join the Node,
           then register the QDevice again.
         quiet: true
 
+    - name: Read the certificate of the seed Node
+      ansible.builtin.slurp:
+        src: /etc/pve/local/pve-ssl.pem
+      register: cluster_seed_cert
+      delegate_to: "{{ cluster_seed_name }}"
+      when: cluster_seed_conf.stat.exists
+
+    - name: Work out the certificate fingerprint of the seed Node
+      community.crypto.x509_certificate_info:
+        content: "{{ cluster_seed_cert.content | b64decode }}"
+      delegate_to: localhost
+      become: false
+      register: cluster_seed_cert_info
+      check_mode: false
+      when: cluster_seed_conf.stat.exists
+
+    # The join endpoint takes the root password of the seed Node, so the repo
+    # keeps one root password in the Secrets file (ADR 0003).
     - name: Join the Cluster
-      when: not ansible_check_mode
-      block:
-        - name: Create an SSH key for the Node when it has none
-          ansible.builtin.command:
-            argv: [ssh-keygen, -q, -t, ed25519, -N, "", -f, /root/.ssh/id_ed25519]
-            creates: /root/.ssh/id_ed25519
-
-        - name: Read the public key of the Node
-          ansible.builtin.slurp:
-            src: /root/.ssh/id_ed25519.pub
-          register: cluster_join_pubkey
-
-        - name: Read the SSH host key of the seed Node
-          ansible.builtin.slurp:
-            src: /etc/ssh/ssh_host_ed25519_key.pub
-          register: cluster_seed_hostkey
-          delegate_to: "{{ cluster_seed_name }}"
-
-        - name: Trust the SSH host key of the seed Node
-          ansible.builtin.known_hosts:
-            name: "{{ hostvars[cluster_seed_name].ansible_host }}"
-            key: "{{ hostvars[cluster_seed_name].ansible_host }} {{ (cluster_seed_hostkey.content | b64decode).split()[:2] | join(' ') }}"
-            path: /root/.ssh/known_hosts
-
-        - name: Let the Node log in to the seed Node for the join
-          ansible.builtin.lineinfile:
-            path: /root/.ssh/authorized_keys
-            line: "{{ (cluster_join_pubkey.content | b64decode).split()[:2] | join(' ') }} {{ cluster_join_key_comment }}"
-            create: true
-            mode: "0600"
-            follow: true
-          delegate_to: "{{ cluster_seed_name }}"
-
-        - name: Join the Cluster
-          ansible.builtin.command:
-            argv:
-              - pvecm
-              - add
-              - "{{ hostvars[cluster_seed_name].ansible_host }}"
-              - --use_ssh
-              - --link0
-              - "{{ ansible_host }}"
-          changed_when: true
-      always:
-        - name: Remove the temporary login from the seed Node
-          ansible.builtin.lineinfile:
-            path: /root/.ssh/authorized_keys
-            regexp: " {{ cluster_join_key_comment | regex_escape }}$"
-            state: absent
-            follow: true
-          delegate_to: "{{ cluster_seed_name }}"
-          when: not ansible_check_mode
+      community.proxmox.proxmox_cluster:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ cluster_root_password }}"
+        validate_certs: false
+        state: present
+        master_ip: "{{ hostvars[cluster_seed_name].ansible_host }}"
+        master_api_password: "{{ cluster_root_password }}"
+        fingerprint: "{{ cluster_seed_cert_info.fingerprints.sha256 }}"
+        link0: "{{ ansible_host }}"
+      delegate_to: localhost
+      become: false
+      when: cluster_seed_conf.stat.exists

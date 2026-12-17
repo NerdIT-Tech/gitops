@@ -44,9 +44,12 @@
 - name: Reboot
   hosts: nodes
   serial: 1
+  vars_files:
+    - vars/shared.yml
   roles:
     - role: reboot
       tags: [reboot]
+      reboot_root_password: "{{ proxmox_root_password }}"
 
 - name: Join
   hosts: nodes
@@ -56,6 +59,8 @@
   roles:
     - role: cluster
       tags: [cluster]
+      cluster_root_password: "{{ proxmox_root_password }}"
+      cluster_seed_group: "{{ seed_group }}"
 
 - name: ZFS
   hosts: nodes
@@ -65,6 +70,8 @@
     - role: zfs
       tags: [zfs]
       zfs_pool_name: "{{ zfs_storage_name }}"
+      zfs_seed_group: "{{ seed_group }}"
+      zfs_nodes_group: "{{ nodes_group }}"
 
 - name: QDevice
   hosts: qdevice:nodes
@@ -74,9 +81,11 @@
     - role: chrony
       tags: [chrony]
       chrony_server: "{{ time_server }}"
-      when: inventory_hostname in groups['qdevice']
+      when: inventory_hostname in groups[qdevice_group]
     - role: qdevice
       tags: [qdevice]
+      qdevice_host_group: "{{ qdevice_group }}"
+      qdevice_seed_group: "{{ seed_group }}"
       qdevice_address: "{{ qdevice_host_address }}"
 
 # Last, so both Nodes have joined and the QDevice is registered before any rule
@@ -91,6 +100,6 @@
     - role: firewall
       tags: [firewall]
       firewall_management_network: "{{ management_network }}"
-      firewall_node_addresses: "{{ groups['nodes'] | map('extract', hostvars, 'ansible_host') | list }}"
+      firewall_node_addresses: "{{ groups[nodes_group] | map('extract', hostvars, 'ansible_host') | list }}"
       firewall_enable: "{{ firewall_enable_switch }}"
-      firewall_write_cluster_file: "{{ inventory_hostname in groups['seed'] }}"
+      firewall_write_cluster_file: "{{ inventory_hostname in groups[seed_group] }}"

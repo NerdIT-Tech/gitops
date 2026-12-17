@@ -12,6 +12,10 @@ argument_specs:
           - Pass it for one run with -e reboot_allow=true. Do not set it in the inventory.
         type: bool
         default: false
+      reboot_root_password:
+        description: Root password of the Nodes, used to list the Guests of a Node that is not in a Cluster yet.
+        type: str
+        required: true
       reboot_timeout:
         description: Seconds to wait for the Node to come back.
         type: int
