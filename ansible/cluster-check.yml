@@ -12,7 +12,7 @@
   vars_files:
     - vars/shared.yml
   vars:
-    cluster_check_expected_votes: 3
+    cluster_check_expected_votes: "{{ groups[nodes_group] | length + groups[qdevice_group] | length }}"
     cluster_check_survivor: false
   tasks:
     - name: Gather the addresses of the Node
