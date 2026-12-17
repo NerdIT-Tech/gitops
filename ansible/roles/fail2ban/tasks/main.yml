@@ -13,6 +13,7 @@
       - fail2ban
       - python3-systemd
     state: present
+  register: __fail2ban_install
 
 - name: Write the Proxmox web UI filter
   ansible.builtin.template:
@@ -37,3 +38,5 @@
     name: fail2ban
     state: started
     enabled: true
+  # In check mode the package is not installed yet, so the unit does not exist.
+  when: not (ansible_check_mode and __fail2ban_install is changed)

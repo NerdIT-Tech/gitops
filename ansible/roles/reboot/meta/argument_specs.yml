@@ -1,0 +1,18 @@
+---
+argument_specs:
+  main:
+    short_description: Reboot a Node only when it is safe
+    description:
+      - Reboots a Node that needs it, one Node at a time, but only when every guard passes.
+      - Never reboots in check mode, and never stops or migrates a Guest.
+    options:
+      reboot_allow:
+        description:
+          - Whether a reboot may happen.
+          - Pass it for one run with -e reboot_allow=true. Do not set it in the inventory.
+        type: bool
+        default: false
+      reboot_timeout:
+        description: Seconds to wait for the Node to come back.
+        type: int
+        default: 600

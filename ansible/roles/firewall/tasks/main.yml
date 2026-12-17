@@ -1,0 +1,37 @@
+---
+- name: Fail when a required input is empty
+  ansible.builtin.assert:
+    that:
+      - firewall_management_network | length > 0
+      - firewall_node_addresses | length > 0
+    fail_msg: >-
+      firewall_management_network and firewall_node_addresses must not be empty.
+    quiet: true
+
+# unsafe_writes: the Proxmox cluster file system rejects the temporary file and
+# rename that a normal template write uses.
+- name: Write the cluster-wide firewall file
+  ansible.builtin.template:
+    src: cluster.fw.j2
+    dest: "{{ firewall_dir }}/cluster.fw"
+    owner: root
+    group: www-data
+    mode: "0640"
+    unsafe_writes: true
+  when: firewall_write_cluster_file | bool
+
+- name: Write the Node firewall file
+  ansible.builtin.template:
+    src: host.fw.j2
+    dest: "{{ firewall_dir }}/{{ inventory_hostname_short | lower }}.fw"
+    owner: root
+    group: www-data
+    mode: "0640"
+    unsafe_writes: true
+
+# Read-only: it compiles the rules and prints them, and changes nothing.
+- name: Compile the firewall rules
+  ansible.builtin.command: pve-firewall compile
+  register: __firewall_compile
+  changed_when: false
+  when: not ansible_check_mode

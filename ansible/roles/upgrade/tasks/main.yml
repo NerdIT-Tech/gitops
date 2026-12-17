@@ -35,6 +35,6 @@
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }} runs kernel {{ __upgrade_running.stdout }}, but
-          {{ __upgrade_newest.stdout }} is installed. Reboot it by hand when its
-          Guests can stop. No role reboots a Node.
+          {{ __upgrade_newest.stdout }} is installed. Reboot it with the reboot role when its
+          Guests can stop.
       when: __upgrade_running.stdout != __upgrade_newest.stdout

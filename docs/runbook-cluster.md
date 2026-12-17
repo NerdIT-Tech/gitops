@@ -48,7 +48,7 @@ mise run check -- --limit pve01 --tags upgrade -e upgrade_run=true
 mise run configure -- --limit pve01 --tags upgrade -e upgrade_run=true
 ```
 
-Reboot only after step 1 or after an upgrade that reports a new kernel. No role reboots a Node. Never pass `hostname_rename`, `zfs_create_pool` or `upgrade_run` on a routine run.
+Reboot only after step 1 or after an upgrade that reports a new kernel. The `reboot` role reboots a Node only with `-e reboot_allow=true`, and refuses while any Guest runs or when the Cluster would lose quorum. Never pass `hostname_rename`, `zfs_create_pool`, `upgrade_run`, `reboot_allow` or `firewall_enable_switch` on a routine run.
 
 ## 1. Rename the first Node to pve01
 

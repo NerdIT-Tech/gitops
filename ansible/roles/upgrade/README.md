@@ -42,6 +42,6 @@ cannot show whether a package's install scripts succeed.
 
 ## Not covered
 
-- The role does not reboot the Node or restart Guests.
+- The role does not reboot the Node or restart Guests. The `reboot` role does that, with guards.
 - It does not run `apt autoremove`.
 - It has not run on a real Node.
