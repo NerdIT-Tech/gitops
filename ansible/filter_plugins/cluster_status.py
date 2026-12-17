@@ -1,113 +1,73 @@
-"""The Cluster status module: the one place that reads Proxmox status text.
+"""The Cluster status module: the one place that reads Proxmox API status data.
 
-Each filter takes the stdout of one read-only Proxmox command and returns plain
-data, so playbooks and roles decide on values and never regex raw output. The
-text formats of `pvecm status`, `pvecm nodes` and `pvesm status` live here and
-nowhere else; the tests are in ansible/test-cluster-status-parsing.yml.
+The roles fetch `GET /cluster/status` and `GET /nodes/<node>/storage` from the
+Proxmox API and pass the `data` list to a filter here. The filters return plain
+data, so playbooks and roles decide on values and never on raw responses. The
+tests are in ansible/test-cluster-status-parsing.yml.
 
-The definitions this module fixes, which the callers used to decide on their own:
+What the API does not report, this module derives, and the derivation lives
+here and nowhere else:
 
-- quorate: the `Quorate:` line in "Quorum information" decides when present
-  (`Yes` is quorate). Otherwise the `Quorate` token in the `Flags:` line of
-  "Votequorum information" decides. Empty or unrecognised text is not quorate.
-- qdevice_registered: the `Flags:` line holds the `Qdevice` token, or the
-  membership table has a row for the QDevice vote (its last column is
-  `Qdevice`). The `Qdevice` column heading alone does not count.
-- quorum: the integer that starts the `Quorum:` line. The text after it, such as
-  `Activity blocked`, is dropped.
+- quorate: the `quorate` flag of the `cluster` entry. A response with no
+  `cluster` entry (a Node that is in no Cluster) is not quorate.
+- qdevice_registered: the API has no documented QDevice status, so the caller
+  passes it in. The roles check for the QDevice NSS database on the Node.
+- expected_votes: one vote per Node, plus one when a QDevice is registered.
+- quorum: more than half of the expected votes.
+- online_votes: the online Nodes, plus the QDevice vote when one is registered.
+  The API cannot show whether the QDevice is connected, so this counts it.
 """
 
 from __future__ import annotations
 
-import re
 
-_QDEVICE_FLAGS = re.compile(r"^N?A,N?V,N?MW$")
-_NODE_ID = re.compile(r"0x[0-9a-fA-F]+")
+def cluster_state(entries: list, qdevice_registered: bool = False) -> dict:
+    """Read the `data` list of `GET /cluster/status`.
 
-
-def _field(text: str, label: str) -> str | None:
-    match = re.search(
-        r"^\s*" + re.escape(label) + r":[ \t]*(.*?)[ \t]*$", text, re.MULTILINE
-    )
-    return match.group(1) if match else None
-
-
-def _int(value: str | None) -> int | None:
-    token = (value or "").split()
-    return int(token[0]) if token and token[0].isdigit() else None
-
-
-def pvecm_status(text: str) -> dict:
-    """Parse `pvecm status`.
-
-    Returns `name`, `expected_votes`, `total_votes`, `quorum` (each an int, or
-    None when absent), `quorate`, `flags` (list), `qdevice_registered` and
-    `members`. Each member holds `nodeid`, `votes`, `name` (the ring0 address
-    on Proxmox VE, not the host name), `local`, `qdevice_flags` (or None) and
-    `qdevice_ok` (the QDevice is connected and voting for that Node). The
-    QDevice's own vote is not a member.
+    Returns `name`, `quorate`, `members`, `expected_votes`, `online_votes`,
+    `quorum` and `qdevice_registered`. Each member holds `name`, `nodeid`, `ip`,
+    `local` and `online`.
     """
-    flags = (_field(text, "Flags") or "").split()
-    members = []
-    qdevice_row = False
-    for line in text.splitlines():
-        tokens = line.split()
-        if len(tokens) < 3 or not _NODE_ID.fullmatch(tokens[0]):
-            continue
-        if tokens[-1] == "Qdevice":
-            qdevice_row = True
-            continue
-        rest = tokens[2:]
-        qdevice_flags = rest.pop(0) if _QDEVICE_FLAGS.match(rest[0]) else None
-        if not rest:
-            continue
-        members.append(
-            {
-                "nodeid": tokens[0],
-                "votes": int(tokens[1]),
-                "name": rest[0],
-                "local": "(local)" in rest[1:],
-                "qdevice_flags": qdevice_flags,
-                "qdevice_ok": qdevice_flags is not None
-                and qdevice_flags.startswith("A,V"),
-            }
-        )
-    quorate_line = _field(text, "Quorate")
-    quorate = quorate_line == "Yes" if quorate_line is not None else "Quorate" in flags
+    entries = entries or []
+    cluster = next((e for e in entries if e.get("type") == "cluster"), {})
+    members = [
+        {
+            "name": e.get("name"),
+            "nodeid": e.get("nodeid"),
+            "ip": e.get("ip"),
+            "local": bool(e.get("local")),
+            "online": bool(e.get("online")),
+        }
+        for e in entries
+        if e.get("type") == "node"
+    ]
+    qdevice = 1 if qdevice_registered else 0
+    expected = len(members) + qdevice
     return {
-        "name": _field(text, "Name"),
-        "expected_votes": _int(_field(text, "Expected votes")),
-        "total_votes": _int(_field(text, "Total votes")),
-        "quorum": _int(_field(text, "Quorum")),
-        "quorate": quorate,
-        "flags": flags,
-        "qdevice_registered": "Qdevice" in flags or qdevice_row,
+        "name": cluster.get("name"),
+        "quorate": bool(cluster.get("quorate")),
         "members": members,
+        "qdevice_registered": bool(qdevice_registered),
+        "expected_votes": expected,
+        "online_votes": sum(1 for m in members if m["online"]) + qdevice,
+        "quorum": expected // 2 + 1 if expected else 0,
     }
 
 
-def pvecm_nodes(text: str) -> list:
-    """Parse `pvecm nodes` into the list of member Node names.
+def storage_state(entries: list) -> dict:
+    """Read the `data` list of `GET /nodes/<node>/storage`.
 
-    The names are host names, unlike the addresses in `pvecm status`.
+    Returns a mapping of storage name to `type` and `status`, where `status` is
+    `active` or `inactive`.
     """
-    names = []
-    for line in text.splitlines():
-        tokens = line.split()
-        if len(tokens) >= 3 and tokens[0].isdigit() and tokens[1].isdigit():
-            if tokens[2] != "Qdevice":
-                names.append(tokens[2])
-    return names
-
-
-def pvesm_status(text: str) -> dict:
-    """Parse `pvesm status` into a mapping of storage name to type and status."""
-    storages = {}
-    for line in text.splitlines()[1:]:
-        tokens = line.split()
-        if len(tokens) >= 3:
-            storages[tokens[0]] = {"type": tokens[1], "status": tokens[2]}
-    return storages
+    return {
+        e["storage"]: {
+            "type": e.get("type"),
+            "status": "active" if e.get("active") else "inactive",
+        }
+        for e in entries or []
+        if e.get("storage")
+    }
 
 
 class FilterModule:
@@ -115,7 +75,6 @@ class FilterModule:
 
     def filters(self) -> dict:
         return {
-            "pvecm_status": pvecm_status,
-            "pvecm_nodes": pvecm_nodes,
-            "pvesm_status": pvesm_status,
+            "cluster_state": cluster_state,
+            "storage_state": storage_state,
         }

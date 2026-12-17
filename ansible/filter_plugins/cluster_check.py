@@ -1,6 +1,6 @@
 """Parsers for the non-Proxmox command output that cluster-check.yml asserts on.
 
-`pvecm` and `pvesm` output is parsed in cluster_status.py. Each filter takes the stdout of one command and returns plain data, so the
+Cluster status is read in cluster_status.py. Each filter takes the stdout of one command and returns plain data, so the
 playbook asserts on values and never on raw text.
 """
 
@@ -33,7 +33,7 @@ def cluster_check_missing_members(members: list, identities: list) -> list:
     """Return the Nodes that are not in the member list.
 
     `identities` holds one list per Node that must be a member. The list names
-    every way the Node can appear in the `name` column of `pvecm status`: its
+    every way the Node can appear in the `name` of the Cluster status: its
     host name and its IPv4 addresses, because Proxmox VE prints the ring0
     address. A Node is missing when none of its identities matches a member.
     The result lists the first identity (the host name) of each missing Node.

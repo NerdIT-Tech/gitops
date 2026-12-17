@@ -12,15 +12,15 @@ import re
 def quorum_survives_reboot(status: dict, node_votes: int = 1) -> bool:
     """Return whether the Cluster keeps quorum while one Node is down.
 
-    Takes the output of the `pvecm_status` filter. The Cluster must be quorate
-    now, and the votes left after this Node goes away must still reach the
-    quorum value. Two Nodes without a registered QDevice fail this check.
+    Takes the output of the `cluster_state` filter. The Cluster must be quorate
+    now, and the online votes left after this Node goes away must still reach
+    the quorum value. Two Nodes without a registered QDevice fail this check.
     """
-    total = status.get("total_votes")
+    online = status.get("online_votes")
     quorum = status.get("quorum")
-    if total is None or quorum is None or not status.get("quorate"):
+    if online is None or quorum is None or not status.get("quorate"):
         return False
-    return total - int(node_votes) >= quorum
+    return online - int(node_votes) >= quorum
 
 
 def running_guest_count(*listings: str) -> int:

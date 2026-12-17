@@ -9,6 +9,10 @@ argument_specs:
       - Refuses to join a Node that has Guests, and refuses while a QDevice is
         registered.
     options:
+      cluster_api_authorization:
+        description: Value of the Authorization header for a Proxmox API token (PVEAPIToken=user!id=secret).
+        type: str
+        required: true
       cluster_name:
         description: Name of the Cluster. It cannot be changed after creation.
         type: str

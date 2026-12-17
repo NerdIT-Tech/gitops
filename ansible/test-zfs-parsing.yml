@@ -64,10 +64,6 @@
       	  /dev/disk/by-id/ata-L-part1     ONLINE       0     0     0
 
       errors: No known data errors
-    pvesm_text: |
-      Name             Type     Status           Total            Used       Available        %
-      local             dir     active        98497780        10234568        83213012   10.39%
-      tank          zfspool     active       942931968         1048576       941883392    0.11%
   tasks:
     - name: Parse a single-disk pool
       ansible.builtin.assert:
@@ -111,9 +107,6 @@
         that:
           - ("tank\nrpool\n" | zfs_pool_names) == ['tank', 'rpool']
           - ('' | zfs_pool_names) == []
-          - (pvesm_text | pvesm_status).tank.type == 'zfspool'
-          - (pvesm_text | pvesm_status).local.type == 'dir'
-          - "'nope' not in (pvesm_text | pvesm_status)"
 
     - name: Check the minimum disk counts
       ansible.builtin.assert:

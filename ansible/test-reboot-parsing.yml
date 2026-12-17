@@ -6,27 +6,14 @@
   connection: local
   gather_facts: false
   vars:
-    two_nodes: |
-      Votequorum information
-      ----------------------
-      Expected votes:   2
-      Highest expected: 2
-      Total votes:      2
-      Quorum:           2
-      Flags:            Quorate
-    two_nodes_and_qdevice: |
-      Votequorum information
-      ----------------------
-      Expected votes:   3
-      Highest expected: 3
-      Total votes:      3
-      Quorum:           2
-      Flags:            Quorate Qdevice
-    not_quorate: |
-      Expected votes:   3
-      Total votes:      1
-      Quorum:           2 Activity blocked
-      Flags:
+    two_nodes:
+      - {type: cluster, id: cluster, name: homelab, nodes: 2, quorate: 1, version: 2}
+      - {type: node, id: node/pve01, name: pve01, nodeid: 1, ip: 192.168.1.11, local: 1, online: 1}
+      - {type: node, id: node/pve02, name: pve02, nodeid: 2, ip: 192.168.1.12, local: 0, online: 1}
+    not_quorate:
+      - {type: cluster, id: cluster, name: homelab, nodes: 2, quorate: 0, version: 2}
+      - {type: node, id: node/pve01, name: pve01, nodeid: 1, ip: 192.168.1.11, local: 1, online: 1}
+      - {type: node, id: node/pve02, name: pve02, nodeid: 2, ip: 192.168.1.12, local: 0, online: 0}
     qm_list: |
       VMID NAME   STATUS     MEM(MB)    BOOTDISK(GB) PID
        102 media  running    4096       32.00        1234
@@ -38,10 +25,10 @@
     - name: Judge quorum after one Node goes down
       ansible.builtin.assert:
         that:
-          - not (two_nodes | pvecm_status | quorum_survives_reboot)
-          - two_nodes_and_qdevice | pvecm_status | quorum_survives_reboot
-          - not (not_quorate | pvecm_status | quorum_survives_reboot)
-          - not ('' | pvecm_status | quorum_survives_reboot)
+          - not (two_nodes | cluster_state | quorum_survives_reboot)
+          - two_nodes | cluster_state(true) | quorum_survives_reboot
+          - not (not_quorate | cluster_state(true) | quorum_survives_reboot)
+          - not ([] | cluster_state | quorum_survives_reboot)
         quiet: true
 
     - name: Count running Guests

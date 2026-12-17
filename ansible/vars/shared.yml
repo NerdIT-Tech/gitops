@@ -16,3 +16,7 @@ cluster_name: pve-cluster
 # Whether this run turns the firewall on. Keep it false here and pass
 # -e firewall_enable_switch=true for one run, after docs/first-run.md.
 firewall_enable_switch: false
+# Proxmox API token header for the roles that read Cluster state. It comes from
+# the Ansible token in the Secrets file, the same one inventory/proxmox.yml uses.
+proxmox_api_authorization: >-
+  PVEAPIToken={{ lookup('ansible.builtin.env', 'PROXMOX_USER') }}!{{ lookup('ansible.builtin.env', 'PROXMOX_TOKEN_ID') }}={{ lookup('ansible.builtin.env', 'PROXMOX_TOKEN_SECRET') }}

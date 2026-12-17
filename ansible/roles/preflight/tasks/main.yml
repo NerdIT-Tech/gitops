@@ -56,24 +56,35 @@
       Cluster later in this run, so the Cluster checks are skipped.
   when: not preflight_corosync_conf.stat.exists
 
-- name: Read the Cluster status
-  ansible.builtin.command: pvecm status
+- name: Look for a registered QDevice on the Node
+  ansible.builtin.stat:
+    path: /etc/corosync/qdevice/net/nssdb
+  register: preflight_qdevice_db
+
+- name: Read the Cluster status from the API
+  ansible.builtin.uri:
+    url: "https://{{ hostvars[inventory_hostname].ansible_host }}:8006/api2/json/cluster/status"
+    headers:
+      Authorization: "{{ preflight_api_authorization }}"
+    # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+    validate_certs: false
+  delegate_to: localhost
+  become: false
   register: preflight_cluster_status
   changed_when: false
   check_mode: false
-  failed_when: false
+  no_log: true
   when: preflight_corosync_conf.stat.exists
 
 - name: Parse the Cluster status
   ansible.builtin.set_fact:
-    preflight_cluster: "{{ preflight_cluster_status.stdout | pvecm_status }}"
+    preflight_cluster: "{{ preflight_cluster_status.json.data | cluster_state(preflight_qdevice_db.stat.exists) }}"
   when: preflight_corosync_conf.stat.exists
 
 - name: Fail unless the Node is in the Cluster and the Cluster is quorate
   when: preflight_corosync_conf.stat.exists
   ansible.builtin.assert:
     that:
-      - preflight_cluster_status.rc == 0
       - preflight_cluster.quorate
       - preflight_cluster.name == preflight_cluster_name
     fail_msg: >-
@@ -81,17 +92,10 @@
       or this Node is not a member of it. Fix the Cluster before running.
     quiet: true
 
-- name: Read the Cluster members
-  ansible.builtin.command: pvecm nodes
-  register: preflight_cluster_nodes
-  changed_when: false
-  check_mode: false
-  when: preflight_corosync_conf.stat.exists
-
 - name: Fail unless the seed Node is a Cluster member
   when: preflight_corosync_conf.stat.exists
   ansible.builtin.assert:
-    that: preflight_seed_node in (preflight_cluster_nodes.stdout | pvecm_nodes)
+    that: preflight_seed_node in (preflight_cluster.members | map(attribute='name') | list)
     fail_msg: >-
       The seed Node "{{ preflight_seed_node }}" is not a member of the Cluster.
     quiet: true

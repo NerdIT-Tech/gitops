@@ -1,61 +1,16 @@
 ---
 # Tests the non-Proxmox parsing filters used by cluster-check.yml and the member
-# matching, against canned command output. The pvecm and pvesm parsers are
+# matching, against canned command output. The Cluster status module is
 # tested in test-cluster-status-parsing.yml. Needs no Node: it runs on localhost. Run by `mise run lint`.
 - name: Test the cluster-check parsing filters
   hosts: localhost
   connection: local
   gather_facts: false
   vars:
-    pvecm_healthy: |
-      Cluster information
-      -------------------
-      Name:             homelab
-      Config Version:   2
-      Transport:        knet
-      Secure auth:      on
-
-      Quorum information
-      ------------------
-      Nodes:            2
-      Node ID:          0x00000001
-      Quorate:          Yes
-
-      Votequorum information
-      ----------------------
-      Expected votes:   3
-      Highest expected: 3
-      Total votes:      3
-      Quorum:           2
-      Flags:            Quorate Qdevice
-
-      Membership information
-      ----------------------
-          Nodeid      Votes    Qdevice Name
-      0x00000001          1    A,V,NMW 192.168.1.11 (local)
-      0x00000002          1    A,V,NMW 192.168.1.12
-      0x00000000          1            Qdevice
-    pvecm_degraded: |
-      Cluster information
-      -------------------
-      Name:             homelab
-
-      Votequorum information
-      ----------------------
-      Expected votes:   3
-      Total votes:      2
-      Flags:            2Node Quorate
-
-      Membership information
-      ----------------------
-          Nodeid      Votes    Qdevice Name
-      0x00000001          1   NA,NV,NMW pve01 (local)
-      0x00000002          1   NA,NV,NMW pve02
-    pvesm_text: |
-      Name         Type     Status           Total            Used       Available        %
-      local         dir     active        98497780        10234568        83213356   10.39%
-      tank      zfspool     active       942931968       123456789       819475179   13.09%
-      backup        pbs   disabled               0               0               0      N/A
+    api_healthy:
+      - {type: cluster, id: cluster, name: homelab, nodes: 2, quorate: 1, version: 2}
+      - {type: node, id: node/pve01, name: pve01, nodeid: 1, ip: 192.168.1.11, local: 1, online: 1}
+      - {type: node, id: node/pve02, name: pve02, nodeid: 2, ip: 192.168.1.12, local: 0, online: 1}
     chrony_synced: |
       Reference ID    : C0A80101 (192.168.1.1)
       Stratum         : 3
@@ -64,18 +19,9 @@
       Reference ID    : 00000000 ()
       Stratum         : 0
       Leap status     : Not synchronised
-    pvecm_survivor: |
-      Votequorum information
-      ----------------------
-      Expected votes:   3
-      Total votes:      2
-      Flags:            Quorate Qdevice
-
-      Membership information
-      ----------------------
-          Nodeid      Votes    Qdevice Name
-      0x00000001          1    A,V,NMW 192.168.1.11 (local)
-      0x00000000          1            Qdevice
+    api_survivor:
+      - {type: cluster, id: cluster, name: homelab, nodes: 3, quorate: 1, version: 2}
+      - {type: node, id: node/pve01, name: pve01, nodeid: 1, ip: 192.168.1.11, local: 1, online: 1}
     full_identities:
       - [pve01, 192.168.1.11]
       - [pve02, 192.168.1.12]
@@ -88,11 +34,7 @@
   tasks:
     - name: Parse the canned Cluster status
       ansible.builtin.set_fact:
-        healthy: "{{ pvecm_healthy | pvecm_status }}"
-
-    - name: Parse a degraded Cluster status
-      ansible.builtin.set_fact:
-        degraded: "{{ pvecm_degraded | pvecm_status }}"
+        healthy: "{{ api_healthy | cluster_state }}"
 
     - name: Check the chrony parser
       ansible.builtin.assert:
@@ -107,21 +49,16 @@
           - getent_text | cluster_check_address == '192.168.1.11'
           - "'' | cluster_check_address == ''"
 
-    - name: Check membership matching with IP names, as pvecm prints them
+    - name: Check membership matching against the names and addresses of a Node
       ansible.builtin.assert:
         that:
           - healthy.members | cluster_check_missing_members(full_identities) == []
           - healthy.members | cluster_check_missing_members(survivor_identities) == []
           - healthy.members | cluster_check_missing_members(unknown_identities) == ['pve03']
 
-    - name: Check membership matching with host names
-      ansible.builtin.assert:
-        that:
-          - degraded.members | cluster_check_missing_members(full_identities) == []
-
-    - name: Check survivor mode, where the downed Node is absent from pvecm status
+    - name: Check survivor mode, where the downed Node is absent from the list
       vars:
-        survivor_members: "{{ (pvecm_survivor | pvecm_status).members }}"
+        survivor_members: "{{ (api_survivor | cluster_state).members }}"
       ansible.builtin.assert:
         that:
           - survivor_members | length == 1

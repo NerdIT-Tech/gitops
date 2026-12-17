@@ -23,29 +23,37 @@
           - network
       check_mode: false
 
-    - name: Read the Cluster status
-      ansible.builtin.command: pvecm status
-      register: cluster_check_pvecm_out
-      changed_when: false
-      failed_when: false
-      check_mode: false
+    - name: Look for a registered QDevice on the Node
+      ansible.builtin.stat:
+        path: /etc/corosync/qdevice/net/nssdb
+      register: cluster_check_qdevice_db
 
-    # pvecm exits non-zero on a Node that is not in a Cluster. Say so plainly
-    # instead of failing the read, and stop before parsing empty output.
-    - name: Assert that the Node is in a Cluster
-      ansible.builtin.assert:
-        that: cluster_check_pvecm_out.rc == 0
-        fail_msg: >-
-          {{ inventory_hostname }} is not in a Cluster. pvecm status said:
-          {{ (cluster_check_pvecm_out.stderr | default('', true)) or (cluster_check_pvecm_out.stdout | default('', true)) }}
-          Create the Cluster on the Seed and join the other Nodes (docs/runbook-cluster.md).
-        quiet: true
-
-    - name: Read the storage status
-      ansible.builtin.command: pvesm status
-      register: cluster_check_pvesm_out
+    - name: Read the Cluster status from the API
+      ansible.builtin.uri:
+        url: "https://{{ hostvars[inventory_hostname].ansible_host }}:8006/api2/json/cluster/status"
+        headers:
+          Authorization: "{{ proxmox_api_authorization }}"
+        # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+        validate_certs: false
+      delegate_to: localhost
+      become: false
+      register: cluster_check_status_out
       changed_when: false
       check_mode: false
+      no_log: true
+
+    - name: Read the storage status from the API
+      ansible.builtin.uri:
+        url: "https://{{ hostvars[inventory_hostname].ansible_host }}:8006/api2/json/nodes/{{ inventory_hostname_short | lower }}/storage"
+        headers:
+          Authorization: "{{ proxmox_api_authorization }}"
+        validate_certs: false
+      delegate_to: localhost
+      become: false
+      register: cluster_check_storage_out
+      changed_when: false
+      check_mode: false
+      no_log: true
 
     - name: Read the clock status
       ansible.builtin.command: chronyc tracking
@@ -62,21 +70,30 @@
 
     - name: Parse the command output
       ansible.builtin.set_fact:
-        cluster_check_cluster: "{{ cluster_check_pvecm_out.stdout | pvecm_status }}"
-        cluster_check_storage: "{{ cluster_check_pvesm_out.stdout | pvesm_status }}"
+        cluster_check_cluster: "{{ cluster_check_status_out.json.data | cluster_state(cluster_check_qdevice_db.stat.exists) }}"
+        cluster_check_storage: "{{ cluster_check_storage_out.json.data | storage_state }}"
         cluster_check_clock: "{{ cluster_check_chrony_out.stdout | cluster_check_chrony }}"
         cluster_check_resolved: "{{ cluster_check_getent_out.stdout | cluster_check_address }}"
+
+    # The API of a Node that is in no Cluster has no `cluster` entry.
+    - name: Assert that the Node is in a Cluster
+      ansible.builtin.assert:
+        that: cluster_check_cluster.name is not none
+        fail_msg: >-
+          {{ inventory_hostname }} is not in a Cluster. Create the Cluster on the
+          Seed and join the other Nodes (docs/runbook-cluster.md).
+        quiet: true
 
     - name: Assert that the Cluster is quorate with the expected votes
       ansible.builtin.assert:
         that:
           - cluster_check_cluster.quorate
           - cluster_check_cluster.expected_votes == cluster_check_expected_votes
-          - cluster_check_survivor | bool or cluster_check_cluster.total_votes == cluster_check_expected_votes
+          - cluster_check_survivor | bool or cluster_check_cluster.online_votes == cluster_check_expected_votes
         fail_msg: >-
           The Cluster is not healthy: quorate={{ cluster_check_cluster.quorate }},
           expected votes={{ cluster_check_cluster.expected_votes }},
-          total votes={{ cluster_check_cluster.total_votes }}
+          online votes={{ cluster_check_cluster.online_votes }}
           (want {{ cluster_check_expected_votes }}).
         quiet: true
 
@@ -84,7 +101,7 @@
       ansible.builtin.set_fact:
         cluster_check_identities: "{{ [inventory_hostname_short] + ansible_facts['all_ipv4_addresses'] }}"
 
-    # pvecm prints the ring0 address, not the host name, so match on either.
+    # The API names each Node by its host name, but match on either name or address.
     # Only the Nodes in this run must be members: with --limit, a downed Node
     # is absent from the status and must not be required.
     - name: Assert that every Node in this run is a Cluster member
@@ -99,14 +116,13 @@
           {{ cluster_check_cluster.members | cluster_check_missing_members(
             ansible_play_hosts | map('extract', hostvars, 'cluster_check_identities') | list) }}
 
-    - name: Assert that the QDevice is connected and voting
+    # The API does not show whether the QDevice is connected. A quorate Cluster
+    # with the QDevice registered is the most it can show; the survivor drill
+    # (one Node down, Cluster still quorate) is what proves the QDevice vote.
+    - name: Assert that the QDevice is registered
       ansible.builtin.assert:
-        that:
-          - cluster_check_cluster.qdevice_registered
-          - >-
-            (cluster_check_cluster.members | selectattr('local') | first).qdevice_ok
-          - cluster_check_survivor | bool or (cluster_check_cluster.members | rejectattr('qdevice_ok') | list | length == 0)
-        fail_msg: The QDevice is not connected and voting for every reachable Node.
+        that: cluster_check_cluster.qdevice_registered
+        fail_msg: No QDevice is registered on this Node.
         quiet: true
 
     - name: Assert that the ZFS storage is active
