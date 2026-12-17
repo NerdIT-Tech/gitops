@@ -1,6 +1,14 @@
 ---
 # Values used by more than one role, kept in one place. site.yml loads this
 # file; each role entry will pass these to the role as its own prefixed input.
+#
+# Cluster topology. These are the inventory group names for the Nodes, the Seed
+# and the QDevice host. site.yml maps them to each role's own group input, and
+# cluster-check.yml derives the expected vote count from them: one vote per
+# Node plus one for the QDevice.
+nodes_group: nodes
+seed_group: seed
+qdevice_group: qdevice
 management_network: 192.168.1.0/24
 # Public keys that may log in as root. Add the keys you installed during Bootstrap.
 ssh_public_keys:
