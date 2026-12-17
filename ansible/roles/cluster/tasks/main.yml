@@ -108,17 +108,31 @@
       register: cluster_seed_conf
       delegate_to: "{{ cluster_seed_name }}"
 
-    - name: Read the Cluster status on the seed Node
-      ansible.builtin.command: pvecm status
+    - name: Look for a registered QDevice on the seed Node
+      ansible.builtin.stat:
+        path: /etc/corosync/qdevice/net/nssdb
+      register: cluster_seed_qdevice_db
+      delegate_to: "{{ cluster_seed_name }}"
+
+    - name: Read the Cluster status of the seed Node
+      community.proxmox.proxmox_cluster_status_info:
+        api_host: "{{ hostvars[cluster_seed_name].ansible_host }}"
+        # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+        validate_certs: false
+      delegate_to: localhost
+      become: false
       register: cluster_seed_status
-      changed_when: false
       check_mode: false
       failed_when: false
-      delegate_to: "{{ cluster_seed_name }}"
+      when: cluster_seed_conf.stat.exists
+
+    - name: Parse the Cluster status of the seed Node
+      ansible.builtin.set_fact:
+        cluster_seed_state: "{{ cluster_seed_status.cluster_status | default([]) | cluster_state(cluster_seed_qdevice_db.stat.exists) }}"
 
     - name: Fail when the seed Node has no Cluster to join
       ansible.builtin.assert:
-        that: cluster_seed_conf.stat.exists and cluster_seed_status.rc == 0
+        that: cluster_seed_conf.stat.exists and cluster_seed_state.name is not none
         fail_msg: >-
           The seed Node {{ cluster_seed_name }} is not in a Cluster, so
           {{ inventory_hostname }} has nothing to join.
@@ -131,11 +145,11 @@
           The seed Node {{ cluster_seed_name }} has no Cluster yet, so check
           mode cannot preview the join. Run without --check after the seed
           Node creates the Cluster.
-      when: ansible_check_mode and cluster_seed_status.rc != 0
+      when: ansible_check_mode and cluster_seed_state.name is none
 
     - name: Fail when a QDevice is registered
       ansible.builtin.assert:
-        that: cluster_seed_status.stdout is not search('\bQdevice\b')
+        that: not cluster_seed_state.qdevice_registered
         fail_msg: >-
           A QDevice is registered with the Cluster. Remove it, join the Node,
           then register the QDevice again.

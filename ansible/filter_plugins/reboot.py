@@ -10,26 +10,18 @@ from __future__ import annotations
 import re
 
 
-def _field(text: str, label: str) -> str:
-    match = re.search(rf"^\s*{re.escape(label)}:\s*(.*?)\s*$", text, re.MULTILINE)
-    return match.group(1) if match else ""
-
-
-def _quorum_survives_reboot(pvecm_status: str, node_votes: int = 1) -> bool:
+def _quorum_survives_reboot(status: dict, node_votes: int = 1) -> bool:
     """Return whether the Cluster keeps quorum while one Node is down.
 
-    Reads `pvecm status`. The Cluster must be quorate now, and the votes left
-    after this Node goes away must still reach the quorum value. Two Nodes
-    without a registered QDevice fail this check.
+    Takes the output of the `cluster_state` filter. The Cluster must be quorate
+    now, and the online votes left after this Node goes away must still reach
+    the quorum value. Two Nodes without a registered QDevice fail this check.
     """
-    total = _field(pvecm_status, "Total votes")
-    quorum = _field(pvecm_status, "Quorum").split()
-    flags = _field(pvecm_status, "Flags")
-    if not (total.isdigit() and quorum and quorum[0].isdigit()):
+    online = status.get("online_votes")
+    quorum = status.get("quorum")
+    if online is None or quorum is None or not status.get("quorate"):
         return False
-    if "Quorate" not in flags.split():
-        return False
-    return int(total) - int(node_votes) >= int(quorum[0])
+    return online - int(node_votes) >= quorum
 
 
 def _running_guest_count(*listings: str) -> int:
@@ -51,7 +43,7 @@ def reboot_refusals(
     qm_list: str,
     pct_list: str,
     has_cluster: bool,
-    pvecm_status: str = "",
+    cluster: dict | None = None,
 ) -> list[str]:
     """Return the reasons not to reboot this Node; an empty list means go ahead.
 
@@ -60,9 +52,9 @@ def reboot_refusals(
         qm_list: Output of `qm list`.
         pct_list: Output of `pct list`.
         has_cluster: Whether the Node has a Cluster configuration. Without
-            one, quorum does not apply and `pvecm_status` is ignored.
-        pvecm_status: Output of `pvecm status`, or empty when unavailable.
-            With a Cluster, empty text counts as no quorum.
+            one, quorum does not apply and `cluster` is ignored.
+        cluster: Output of the `cluster_state` filter, or None when unavailable.
+            With a Cluster, a missing state counts as no quorum.
     """
     reasons = []
     if not reboot_allow:
@@ -70,7 +62,7 @@ def reboot_refusals(
     running = _running_guest_count(qm_list, pct_list)
     if running > 0:
         reasons.append(f"the Node runs {running} Guest(s); stop them by hand first")
-    if has_cluster and not _quorum_survives_reboot(pvecm_status):
+    if has_cluster and not _quorum_survives_reboot(cluster or {}):
         reasons.append("the Cluster would lose quorum while this Node is down")
     return reasons
 

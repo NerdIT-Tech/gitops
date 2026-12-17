@@ -49,12 +49,20 @@
         path: /etc/pve/corosync.conf
       register: __reboot_corosync
 
+    - name: Look for a registered QDevice on the Node
+      ansible.builtin.stat:
+        path: /etc/corosync/qdevice/net/nssdb
+      register: __reboot_qdevice_db
+
     - name: Read the Cluster status
-      ansible.builtin.command: pvecm status
+      community.proxmox.proxmox_cluster_status_info:
+        api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
+        # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+        validate_certs: false
+      delegate_to: localhost
+      become: false
       register: __reboot_status
-      changed_when: false
       check_mode: false
-      failed_when: false
       when: __reboot_corosync.stat.exists
 
     - name: Collect the reasons not to reboot
@@ -63,7 +71,8 @@
           {{ reboot_allow | bool
              | reboot_refusals(__reboot_vms.stdout, __reboot_containers.stdout,
                                __reboot_corosync.stat.exists,
-                               __reboot_status.stdout | default('')) }}
+                               __reboot_status.cluster_status | default([])
+                               | cluster_state(__reboot_qdevice_db.stat.exists)) }}
 
     - name: Report why the Node is not rebooted
       ansible.builtin.debug:

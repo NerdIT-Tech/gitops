@@ -117,14 +117,24 @@
         zfs_nodes_without_pool: "{{ groups[zfs_nodes_group] | zfs_nodes_without_pool(hostvars) }}"
 
     - name: Read the Proxmox storages
-      ansible.builtin.command: pvesm status
+      community.proxmox.proxmox_storage_info:
+        api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
+        # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+        validate_certs: false
+      delegate_to: localhost
+      become: false
       register: zfs_storage_status
-      changed_when: false
       check_mode: false
+
+    - name: Work out the type of the storage of that name
+      ansible.builtin.set_fact:
+        zfs_storage_type: >-
+          {{ zfs_storage_status.proxmox_storages | selectattr('storage', 'equalto', zfs_pool_name)
+          | map(attribute='type') | first | default('') }}
 
     - name: Decide what to do about the storage
       ansible.builtin.set_fact:
-        zfs_storage_plan: "{{ zfs_storage_status.stdout | zfs_storage_type(zfs_pool_name) | zfs_storage_action(zfs_nodes_without_pool, zfs_create_pool) }}"
+        zfs_storage_plan: "{{ zfs_storage_type | zfs_storage_action(zfs_nodes_without_pool, zfs_create_pool) }}"
 
     - name: Fail when the storage cannot be defined
       ansible.builtin.assert:

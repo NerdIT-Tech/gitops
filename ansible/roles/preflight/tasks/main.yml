@@ -56,37 +56,42 @@
       Cluster later in this run, so the Cluster checks are skipped.
   when: not preflight_corosync_conf.stat.exists
 
+- name: Look for a registered QDevice on the Node
+  ansible.builtin.stat:
+    path: /etc/corosync/qdevice/net/nssdb
+  register: preflight_qdevice_db
+
 - name: Read the Cluster status
-  ansible.builtin.command: pvecm status
+  community.proxmox.proxmox_cluster_status_info:
+    api_host: "{{ hostvars[inventory_hostname].ansible_host }}"
+    # The Nodes serve a self-signed certificate, as in inventory/proxmox.yml.
+    validate_certs: false
+  delegate_to: localhost
+  become: false
   register: preflight_cluster_status
-  changed_when: false
   check_mode: false
-  failed_when: false
+  when: preflight_corosync_conf.stat.exists
+
+- name: Parse the Cluster status
+  ansible.builtin.set_fact:
+    preflight_cluster: "{{ preflight_cluster_status.cluster_status | cluster_state(preflight_qdevice_db.stat.exists) }}"
   when: preflight_corosync_conf.stat.exists
 
 - name: Fail unless the Node is in the Cluster and the Cluster is quorate
   when: preflight_corosync_conf.stat.exists
   ansible.builtin.assert:
     that:
-      - preflight_cluster_status.rc == 0
-      - preflight_cluster_status.stdout is search('Quorate:\s+Yes')
-      - preflight_cluster_status.stdout is search('Name:\s+' ~ (preflight_cluster_name | regex_escape) ~ '\s*$', multiline=true)
+      - preflight_cluster.quorate
+      - preflight_cluster.name == preflight_cluster_name
     fail_msg: >-
       The Cluster "{{ preflight_cluster_name }}" is not quorate on this Node,
       or this Node is not a member of it. Fix the Cluster before running.
     quiet: true
 
-- name: Read the Cluster members
-  ansible.builtin.command: pvecm nodes
-  register: preflight_cluster_nodes
-  changed_when: false
-  check_mode: false
-  when: preflight_corosync_conf.stat.exists
-
 - name: Fail unless the seed Node is a Cluster member
   when: preflight_corosync_conf.stat.exists
   ansible.builtin.assert:
-    that: preflight_cluster_nodes.stdout is search('\s' ~ (preflight_seed_node | regex_escape) ~ '(\s|$)', multiline=true)
+    that: preflight_seed_node in (preflight_cluster.members | map(attribute='name') | list)
     fail_msg: >-
       The seed Node "{{ preflight_seed_node }}" is not a member of the Cluster.
     quiet: true
@@ -127,4 +132,4 @@
       no tie-break vote until one is set up.
   when:
     - preflight_corosync_conf.stat.exists
-    - preflight_cluster_status.stdout is not search('Flags:.*Qdevice')
+    - not preflight_cluster.qdevice_registered
