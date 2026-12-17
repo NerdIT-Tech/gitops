@@ -10,6 +10,8 @@ The workflow is `.github/workflows/ziti-reach-test.yml`, and the login and forwa
 - `openziti` 1.8.0 is tagged but **not on PyPI**: macOS was cancelled in the tag's wheel build, so `publish` was skipped. PyPI stops at 1.7.1, which has no `login_with_token`. The workflow installs the v1.8.0 commit from Git; `setup.py` downloads the prebuilt `ziti-sdk-c` 1.23.0, so nothing compiles.
 - A controller URL works only if the OS trusts its TLS certificate. The workflow passes the controller's **network JWT** instead, which carries its own trust anchor. The network JWT is not a credential.
 
+- Measured on 2026-12-17 by the `claims` job: `sub` is `repo:NerdIT-Tech@194043185/gitops@1317707257:ref:refs/heads/task/openziti-ci-reach` (immutable form confirmed), and the token lives **300 s** (`exp - iat`). The SDK install from Git works on `ubuntu-24.04`.
+
 ## Your steps
 
 Replace `ctrl.example.net` with the VPS's DNS name.
@@ -60,7 +62,7 @@ Replace `ctrl.example.net` with the VPS's DNS name.
 
    `-k` is safe here only because you run it on the VPS against itself.
 
-6. **`ziti-test` environment**, limited to this branch, with no secrets. Create it before the first run; otherwise GitHub creates it with no branch rule:
+6. **`ziti-test` environment**, limited to this branch, with no secrets. A first run on 2026-12-17 already created it with no branch rule, so apply the rule. This needs repo admin:
 
    ```sh
    gh api -X PUT repos/NerdIT-Tech/gitops/environments/ziti-test --input - <<<'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
