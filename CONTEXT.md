@@ -41,7 +41,7 @@ The external host that casts the tie-break vote for the Cluster's two Nodes. It 
 _Avoid_: Witness, arbiter, third node
 
 **Secrets file**:
-The SOPS-encrypted file that holds the Proxmox API tokens and the AWS keys.
+The owner's SOPS-encrypted copy of the Proxmox API tokens and the AWS key. It stays out of git. CI never reads it and gets its own copy through GitHub environments.
 _Avoid_: Vault file, env file
 
 **Vault**:
