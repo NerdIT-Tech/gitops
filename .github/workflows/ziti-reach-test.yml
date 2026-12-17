@@ -1,0 +1,134 @@
+# Throwaway test for "Prove OpenZiti CI reach end to end" (issue 35).
+# Lives only on the task/openziti-ci-reach branch and is never merged.
+#
+# Every push runs `claims`, which needs no controller.
+# The Ziti jobs run only on a push whose head commit message contains [ziti-run],
+# once docs/tasks/openziti-ci-reach.md is done and .github/ziti-test/network.jwt is committed.
+name: ziti-reach-test
+
+on:
+  push:
+    branches: [task/openziti-ci-reach]
+
+permissions: {}
+
+env:
+  AUDIENCE: ziti-gitops
+  # openziti 1.8.0 is tagged but not on PyPI (its wheel build failed), so install the tag's commit.
+  # setup.py downloads the prebuilt ziti-sdk-c 1.23.0 library; nothing is compiled.
+  OPENZITI_SDK: git+https://github.com/openziti/ziti-sdk-py@81428ad94923a6a98c231cc02ee15c569f79720e
+  ECHO_SERVICE: ziti-test-echo
+  ECHO_PORT: "7007"
+
+jobs:
+  claims:
+    name: Token claims (no environment)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/ziti_reach.py claims --audience "$AUDIENCE"
+
+  positive:
+    name: Positive run (ziti-test environment)
+    if: contains(github.event.head_commit.message, '[ziti-run]')
+    runs-on: ubuntu-24.04
+    environment: ziti-test
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the SDK
+        run: python -m pip install --quiet "openziti @ $OPENZITI_SDK"
+      - name: Bootstrap config (no token needed)
+        run: |
+          python -m openziti enroll --controller "$(cat .github/ziti-test/network.jwt)" \
+            --mode none --identity "$RUNNER_TEMP/id.json"
+      - name: Token claims
+        run: python scripts/ziti_reach.py claims --audience "$AUDIENCE"
+      - name: Log in, forward, and echo once
+        run: |
+          python scripts/ziti_reach.py forward --identity "$RUNNER_TEMP/id.json" --audience "$AUDIENCE" \
+            --forward "$ECHO_PORT=$ECHO_SERVICE" --ready-file "$RUNNER_TEMP/ready" &
+          for _ in $(seq 90); do [ -s "$RUNNER_TEMP/ready" ] && break; kill -0 $! || exit 1; sleep 1; done
+          [ -s "$RUNNER_TEMP/ready" ] || { echo "::error::forwarder not ready"; exit 1; }
+          python scripts/ziti_reach.py probe --port "$ECHO_PORT" --strict
+
+  negative-sub:
+    name: Negative run, wrong sub (no environment)
+    if: contains(github.event.head_commit.message, '[ziti-run]')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet "openziti @ $OPENZITI_SDK"
+      - run: |
+          python -m openziti enroll --controller "$(cat .github/ziti-test/network.jwt)" \
+            --mode none --identity "$RUNNER_TEMP/id.json"
+      - name: Login must be refused
+        run: |
+          python scripts/ziti_reach.py claims --audience "$AUDIENCE"
+          if python scripts/ziti_reach.py login --identity "$RUNNER_TEMP/id.json" --audience "$AUDIENCE"; then
+            echo "::error::a job without the environment was let in"; exit 1
+          fi
+
+  negative-aud:
+    name: Negative run, wrong aud (ziti-test environment)
+    if: contains(github.event.head_commit.message, '[ziti-run]')
+    runs-on: ubuntu-24.04
+    environment: ziti-test
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet "openziti @ $OPENZITI_SDK"
+      - run: |
+          python -m openziti enroll --controller "$(cat .github/ziti-test/network.jwt)" \
+            --mode none --identity "$RUNNER_TEMP/id.json"
+      - name: Login must be refused
+        run: |
+          if python scripts/ziti_reach.py login --identity "$RUNNER_TEMP/id.json" --audience wrong-audience; then
+            echo "::error::a token with the wrong aud was let in"; exit 1
+          fi
+
+  long-run:
+    name: Long run past token expiry (ziti-test environment)
+    if: contains(github.event.head_commit.message, '[ziti-run]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: ziti-test
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet "openziti @ $OPENZITI_SDK"
+      - run: |
+          python -m openziti enroll --controller "$(cat .github/ziti-test/network.jwt)" \
+            --mode none --identity "$RUNNER_TEMP/id.json"
+      - name: Hold a connection and dial anew each minute until 10 minutes past exp
+        run: |
+          python scripts/ziti_reach.py forward --identity "$RUNNER_TEMP/id.json" --audience "$AUDIENCE" \
+            --forward "$ECHO_PORT=$ECHO_SERVICE" --ready-file "$RUNNER_TEMP/ready" &
+          for _ in $(seq 90); do [ -s "$RUNNER_TEMP/ready" ] && break; kill -0 $! || exit 1; sleep 1; done
+          exp=$(cat "$RUNNER_TEMP/ready")
+          duration=$(( exp - $(date +%s) + 600 ))
+          python scripts/ziti_reach.py probe --port "$ECHO_PORT" --duration "$duration" --interval 60 --token-exp "$exp"
