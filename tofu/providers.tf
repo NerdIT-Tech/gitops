@@ -5,4 +5,11 @@ provider "proxmox" {
   # once the API has a certificate that the devcontainer trusts, as for the
   # Ansible inventory (ansible/inventory/proxmox.yml).
   insecure = true
+
+  # Importing a cloud image as a VM disk needs SSH to the Node. The key comes
+  # from the SSH agent (the Vault's agent in the devcontainer, ADR 0002).
+  ssh {
+    agent    = true
+    username = "root"
+  }
 }
