@@ -1,0 +1,4 @@
+---
+self-hosted-runner:
+  # The Runner (ADR 0006).
+  labels: [homelab]

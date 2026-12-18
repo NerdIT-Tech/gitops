@@ -1,0 +1,5 @@
+---
+# Cloud-init creates the admin user "ansible" with the keys from
+# tofu/variables.tf. Root login stays off on the Runner.
+ansible_user: ansible
+ansible_become: true

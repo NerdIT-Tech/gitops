@@ -1,0 +1,46 @@
+---
+# Reusable test of the Runner (ADR 0006). The org runner group admits only
+# reusable workflows on main, so this job gets the Runner only when it is
+# called from main. It reads no secrets.
+name: Runner test
+
+"on":
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  reach:
+    name: Reach the Nodes from the Runner
+    runs-on: [self-hosted, homelab]
+    environment: homelab-plan
+    timeout-minutes: 5
+    permissions: {}
+    concurrency:
+      group: runner-test
+      cancel-in-progress: false
+    env:
+      NODES: 192.168.1.214 192.168.1.154
+    steps:
+      - name: Show the Runner
+        run: echo "Runner $RUNNER_NAME on $(hostname), user $(id -un)"
+
+      - name: Reach SSH and the Proxmox API on each Node
+        run: |
+          for node in $NODES; do
+            for port in 22 8006; do
+              timeout 5 bash -c "exec 3<>/dev/tcp/$node/$port"
+              echo "Reached $node:$port"
+            done
+          done
+
+      # Every Node runs spiceproxy on TCP 3128, so a missing firewall shows here.
+      - name: Fail if the firewall lets other ports through
+        run: |
+          for node in $NODES; do
+            if timeout 5 bash -c "exec 3<>/dev/tcp/$node/3128"; then
+              echo "::error::Reached $node:3128. Turn the Cluster firewall on; Proxmox ignores the Runner's rules while it is off."
+              exit 1
+            fi
+            echo "Blocked $node:3128"
+          done

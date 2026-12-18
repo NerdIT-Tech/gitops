@@ -1,0 +1,60 @@
+---
+argument_specs:
+  main:
+    short_description: Run one ephemeral GitHub Actions job at a time
+    description:
+      - Installs a pinned actions/runner release and a systemd service that
+        mints a just-in-time runner configuration through a GitHub App, runs
+        one job, and resets the runner user before the next one.
+      - Stores the GitHub App private key in a root-only file.
+    options:
+      runner_org:
+        description: GitHub organization that the runner registers with.
+        type: str
+        required: true
+      runner_app_id:
+        description: App ID of the GitHub App with the "Self-hosted runners" read and write organization permission.
+        type: int
+        required: true
+      runner_app_private_key:
+        description: PEM private key of the GitHub App, from the Vault.
+        type: str
+        required: true
+        no_log: true
+      runner_group:
+        description: Name of the org runner group to register in.
+        type: str
+        required: true
+      runner_labels:
+        description: Labels to add besides self-hosted, Linux and X64.
+        type: list
+        elements: str
+        default: []
+      runner_version:
+        description: actions/runner release, without the leading v.
+        type: str
+        default: "2.339.1"
+      runner_sha256:
+        description: SHA-256 of the linux-x64 tarball of runner_version.
+        type: str
+        default: 54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+      runner_user:
+        description: Unprivileged user that runs the jobs.
+        type: str
+        default: runner
+      runner_home:
+        description: Home directory of runner_user. It is emptied before every job.
+        type: path
+        default: /home/runner
+      runner_install_dir:
+        description: Directory for the tarball and the per-job runner copy.
+        type: path
+        default: /opt/actions-runner
+      runner_config_dir:
+        description: Root-only directory for the App key and the service settings.
+        type: path
+        default: /etc/actions-runner
+      runner_packages:
+        description: Packages that the runner and the jobs need.
+        type: list
+        elements: str

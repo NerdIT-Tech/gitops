@@ -9,8 +9,9 @@ Replace each placeholder with the real value. Write MAC addresses in lowercase w
 | `pve01` | Node, Seed | `MAC_PVE01` | `192.168.1.214` | `pve01` |
 | `pve02` | Node | `MAC_PVE02` | `192.168.1.154` | `pve02` |
 | `qdevice01` | QDevice | `MAC_QDEVICE01` | `IP_QDEVICE01` | `qdevice01` |
+| `runner01` | Runner | `bc:24:11:5a:3e:71` | `IP_RUNNER01` | `runner01` |
 
-Use the `qdevice01` address as the value of the QDevice address variable in the inventory.
+Use the `qdevice01` address as the value of the QDevice address variable in the inventory, and the `runner01` address as `runner01_address`. OpenTofu sets the Runner's MAC address (`runner_mac_address` in `tofu/variables.tf`).
 
 ## Check a reservation
 

@@ -1,0 +1,15 @@
+---
+# Settings for the runner role. ansible/runner.yml maps them to the role's inputs.
+#
+# The GitHub organization that the Runner registers with.
+runner_github_org: NerdIT-Tech
+# App ID of the GitHub App that mints just-in-time runner configurations. It is
+# not secret. Replace 0 with the App ID after you create the App.
+runner_github_app_id: 0
+# The org runner group that admits only gitops reusable workflows on main.
+runner_github_group: homelab
+# Labels that Cluster jobs use in runs-on, besides self-hosted, Linux and X64.
+runner_github_labels: [homelab]
+# Where `mise run runner-key` writes the App private key, in the devcontainer's
+# tmpfs. The play reads it from here; it never reaches the repo.
+runner_app_key_source: /run/age/runner-app.pem

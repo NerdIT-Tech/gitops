@@ -1,0 +1,11 @@
+---
+# The Runner (ADR 0006). OpenTofu creates it (tofu/runner.tf) with a fixed MAC
+# address; its address is the variable runner01_address in group_vars/all.yml.
+# Only the hand-run play ansible/runner.yml targets this group. site.yml and
+# CI configure jobs never do.
+all:
+  children:
+    runner:
+      hosts:
+        runner01:
+          ansible_host: "{{ runner01_address }}"
