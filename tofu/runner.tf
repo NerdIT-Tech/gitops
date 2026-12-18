@@ -41,6 +41,32 @@ resource "proxmox_download_file" "runner_image" {
   }
 }
 
+# Cloud-init vendor data: install the QEMU guest agent so that the Runner's
+# DHCP address shows in the Proxmox API. It holds no secret.
+resource "proxmox_virtual_environment_file" "runner_vendor_data" {
+  node_name    = var.runner_node
+  datastore_id = var.runner_image_datastore
+  content_type = "snippets"
+
+  source_raw {
+    file_name = "runner-vendor-data.yaml"
+    data      = <<-EOT
+      #cloud-config
+      packages:
+        - qemu-guest-agent
+      runcmd:
+        - systemctl enable --now qemu-guest-agent
+    EOT
+  }
+
+  lifecycle {
+    precondition {
+      condition     = contains(try(local.runner_datastores[var.runner_image_datastore], []), "snippets")
+      error_message = "Datastore ${var.runner_image_datastore} on ${var.runner_node} does not exist or does not allow snippets. Set runner_image_datastore."
+    }
+  }
+}
+
 resource "proxmox_virtual_environment_vm" "runner" {
   name        = local.runner_name
   description = "CI Runner (ADR 0006). OpenTofu creates it; ansible/runner.yml configures it. Apply changes from the devcontainer only."
@@ -50,9 +76,10 @@ resource "proxmox_virtual_environment_vm" "runner" {
   on_boot     = true
   started     = true
 
-  # No guest agent in the image, so OpenTofu must not wait for one.
+  # The vendor data installs the agent on first boot. Proxmox then reports
+  # the DHCP address, which the Ansible inventory uses as ansible_host.
   agent {
-    enabled = false
+    enabled = true
   }
 
   cpu {
@@ -81,15 +108,15 @@ resource "proxmox_virtual_environment_vm" "runner" {
   }
 
   network_device {
-    bridge      = var.runner_bridge
-    mac_address = var.runner_mac_address
-    firewall    = true
+    bridge   = var.runner_bridge
+    firewall = true
   }
 
   # Only public keys go into cloud-init. The GitHub App key reaches the
   # Runner through the hand-run play, never through OpenTofu.
   initialization {
-    datastore_id = var.runner_disk_datastore
+    datastore_id        = var.runner_disk_datastore
+    vendor_data_file_id = proxmox_virtual_environment_file.runner_vendor_data.id
 
     ip_config {
       ipv4 {

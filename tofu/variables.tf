@@ -39,12 +39,6 @@ variable "runner_vm_id" {
   default     = 200
 }
 
-variable "runner_mac_address" {
-  description = "Fixed MAC address of the Runner, so the router can reserve its address (docs/reservations.md)."
-  type        = string
-  default     = "BC:24:11:5A:3E:71"
-}
-
 variable "runner_disk_datastore" {
   description = "Datastore on runner_node for the Runner's disk and cloud-init drive. It must allow disk images."
   type        = string
@@ -52,7 +46,7 @@ variable "runner_disk_datastore" {
 }
 
 variable "runner_image_datastore" {
-  description = "Datastore on runner_node that holds the downloaded cloud image. It must allow ISO images."
+  description = "Datastore on runner_node that holds the downloaded cloud image and the cloud-init vendor data. It must allow ISO images and snippets."
   type        = string
   default     = "local"
 }

@@ -1,5 +1,6 @@
 ---
-# Configure the Runner (ADR 0006). The owner runs this play by hand from the
+# Configure the Runner (ADR 0006). The dynamic inventory (inventory/proxmox.yml)
+# puts the Guest tagged "runner" in the runner group, with its DHCP address. The owner runs this play by hand from the
 # devcontainer, with `mise run runner-configure`, after `mise run runner-key`
 # has fetched the GitHub App key from the Vault. CI never runs it, so the
 # Runner never changes itself.

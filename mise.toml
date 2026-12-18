@@ -83,7 +83,7 @@ run = [
   "ansible-lint ansible",
   "ansible-playbook -i ansible/inventory/nodes.yml ansible/site.yml --syntax-check",
   "ansible-playbook -i ansible/inventory/nodes.yml ansible/cluster-check.yml --syntax-check",
-  "ansible-playbook -i ansible/inventory/runner.yml ansible/runner.yml --syntax-check",
+  "ansible-playbook -i ansible/inventory/nodes.yml ansible/runner.yml --syntax-check",
   "python -m unittest discover -s ansible/tests",
   "ansible-playbook -i localhost, ansible/test-cluster-status-parsing.yml",
   "ansible-playbook -i localhost, ansible/test-cluster-check-parsing.yml",

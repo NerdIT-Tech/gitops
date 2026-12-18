@@ -7,5 +7,3 @@ qdevice_host_address: 192.0.2.10
 # Addresses of the Nodes: the reserved IP of each Node (docs/reservations.md).
 pve01_address: 192.168.1.214
 pve02_address: 192.168.1.154
-# Address of the Runner: the reserved IP for its MAC address (docs/reservations.md).
-runner01_address: 192.168.1.206
