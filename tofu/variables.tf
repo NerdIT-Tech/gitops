@@ -28,9 +28,9 @@ variable "ssh_public_keys" {
 }
 
 variable "runner_node" {
-  description = "The Node that hosts the Runner (ADR 0006)."
+  description = "The Node that hosts the Runner. ADR 0006 places it on pve02; it is on pve01 until the Nodes form the Cluster, because pve01's API can't manage pve02 before that."
   type        = string
-  default     = "pve02"
+  default     = "pve01"
 }
 
 variable "runner_vm_id" {
