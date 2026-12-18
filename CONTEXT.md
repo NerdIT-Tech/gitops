@@ -24,6 +24,10 @@ _Avoid_: Instance, machine, workload
 A Guest that exists on a Node but that this repo does not create, change, or destroy. VM 102 on pve01 is the one today. OpenTofu never holds it in state, and Configuration never moves, stops, or reboots it.
 _Avoid_: Legacy VM, pet
 
+**Runner**:
+The Guest that runs the CI jobs that touch the Cluster. It registers with GitHub as a self-hosted runner.
+_Avoid_: Build agent, CI box, gha-runner
+
 **Provisioning**:
 OpenTofu creating or destroying Proxmox objects.
 _Avoid_: Deploying, building
