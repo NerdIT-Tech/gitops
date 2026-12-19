@@ -7,7 +7,7 @@ Only the hand-run play `ansible/runner.yml` uses this role. CI never runs it.
 
 ## What it does
 
-1. Stops the run if the App ID or the App private key is missing.
+1. Stops the run if the App client ID or the App private key is missing.
 2. Installs the packages that the runner and the jobs need, and turns IPv6
    off, because the Runner's firewall rules cover IPv4 only.
 3. Creates the unprivileged `runner` user, with no sudo and no cron.
@@ -28,7 +28,7 @@ change to the runner binaries.
 
 ## Inputs
 
-See `meta/argument_specs.yml`. `runner_org`, `runner_app_id`,
+See `meta/argument_specs.yml`. `runner_org`, `runner_app_client_id`,
 `runner_app_private_key`, and `runner_group` have no default.
 
 ## Updates

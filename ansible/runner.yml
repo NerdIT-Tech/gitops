@@ -11,7 +11,7 @@
     - role: runner
       tags: [runner]
       runner_org: "{{ runner_github_org }}"
-      runner_app_id: "{{ runner_github_app_id }}"
+      runner_app_client_id: "{{ runner_github_app_client_id }}"
       runner_app_private_key: "{{ lookup('ansible.builtin.file', runner_app_key_source, errors='ignore') | default('', true) }}"
       runner_group: "{{ runner_github_group }}"
       runner_labels: "{{ runner_github_labels }}"

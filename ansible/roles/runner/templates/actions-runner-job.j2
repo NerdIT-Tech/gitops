@@ -11,7 +11,7 @@
 # read in /proc.
 set -euo pipefail
 
-: "${RUNNER_ORG:?}" "${RUNNER_APP_ID:?}" "${RUNNER_APP_KEY:?}" "${RUNNER_GROUP:?}"
+: "${RUNNER_ORG:?}" "${RUNNER_APP_CLIENT_ID:?}" "${RUNNER_APP_KEY:?}" "${RUNNER_GROUP:?}"
 : "${RUNNER_LABELS:?}" "${RUNNER_NAME_PREFIX:?}" "${RUNNER_USER:?}" "${RUNNER_HOME:?}"
 : "${RUNNER_TARBALL:?}" "${RUNNER_DIR:?}"
 
@@ -34,7 +34,7 @@ app_jwt() {
   local now header payload signature
   now=$(date +%s)
   header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
-  payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$RUNNER_APP_ID" | b64url)
+  payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$RUNNER_APP_CLIENT_ID" | b64url)
   signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$RUNNER_APP_KEY" -binary | b64url)
   printf '%s.%s.%s' "$header" "$payload" "$signature"
 }

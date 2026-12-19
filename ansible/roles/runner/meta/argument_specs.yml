@@ -12,9 +12,9 @@ argument_specs:
         description: GitHub organization that the runner registers with.
         type: str
         required: true
-      runner_app_id:
-        description: App ID of the GitHub App with the "Self-hosted runners" read and write organization permission.
-        type: int
+      runner_app_client_id:
+        description: Client ID (Iv...) of the GitHub App with the "Self-hosted runners" read and write organization permission. The JWT uses it as the issuer.
+        type: str
         required: true
       runner_app_private_key:
         description: PEM private key of the GitHub App, from the Vault.

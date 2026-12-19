@@ -2,12 +2,12 @@
 - name: Fail when an input is missing
   ansible.builtin.assert:
     that:
-      - runner_app_id | int > 0
+      - runner_app_client_id is match("Iv[0-9A-Za-z.]+$")
       - runner_app_private_key is search('PRIVATE KEY')
       - runner_org | length > 0
       - runner_group | length > 0
     fail_msg: >-
-      Set runner_github_app_id in inventory/group_vars/runner/runner.yml, and
+      Set runner_github_app_client_id in inventory/group_vars/runner/runner.yml, and
       fetch the App key with `mise run runner-key` before you run the play.
     quiet: true
 

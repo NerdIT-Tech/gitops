@@ -3,9 +3,9 @@
 #
 # The GitHub organization that the Runner registers with.
 runner_github_org: NerdIT-Tech
-# App ID of the GitHub App that mints just-in-time runner configurations. It is
-# not secret. Replace 0 with the App ID after you create the App.
-runner_github_app_id: 0
+# Client ID (Iv...) of the GitHub App that mints just-in-time runner
+# configurations. It is not secret. Set it after you create the App.
+runner_github_app_client_id: Iv23lisgbgosOH6Y6VyT
 # The org runner group that admits only gitops reusable workflows on main.
 runner_github_group: homelab
 # Labels that Cluster jobs use in runs-on, besides self-hosted, Linux and X64.
