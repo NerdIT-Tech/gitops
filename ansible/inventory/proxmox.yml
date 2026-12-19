@@ -15,3 +15,14 @@ keyed_groups:
   - key: proxmox_tags_parsed
     separator: ""
     prefix: tag
+# The Runner (tag "runner") uses DHCP. Its guest agent reports the address;
+# use the first IPv4 address that isn't loopback.
+groups:
+  runner: "'runner' in (proxmox_tags_parsed | default([]))"
+compose:
+  ansible_host: >-
+    (proxmox_agent_interfaces
+     | rejectattr('name', 'equalto', 'lo')
+     | map(attribute='ip-addresses') | flatten
+     | select('match', '^[0-9]+[.]')
+     | first).split('/')[0]

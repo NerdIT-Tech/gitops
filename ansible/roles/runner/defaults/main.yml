@@ -1,0 +1,24 @@
+---
+# The actions/runner release. Bump both values by hand from the weekly
+# `mise run outdated` issue; take the SHA-256 from the release notes.
+runner_version: "2.339.1"
+runner_sha256: 54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+runner_labels: []
+runner_user: runner
+runner_home: /home/runner
+runner_install_dir: /opt/actions-runner
+runner_config_dir: /etc/actions-runner
+runner_packages:
+  - ca-certificates
+  - curl
+  - git
+  - jq
+  - openssl
+  - tar
+  - unzip
+  # The .NET dependencies of actions/runner on Debian 13.
+  - libicu76
+  - libkrb5-3
+  - liblttng-ust1t64
+  - libssl3t64
+  - zlib1g

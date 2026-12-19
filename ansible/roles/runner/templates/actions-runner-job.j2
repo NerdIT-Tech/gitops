@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+#
+# reset: kill every process of the runner user, empty its home and shared
+#        memory, and unpack a fresh copy of the pinned runner. Runs as root.
+# run:   mint a just-in-time runner configuration with the GitHub App, then
+#        run one job as the runner user.
+#
+# The App key and the installation token stay with root. Tokens go to curl
+# through a file descriptor, never on the command line, which every user can
+# read in /proc.
+set -euo pipefail
+
+: "${RUNNER_ORG:?}" "${RUNNER_APP_CLIENT_ID:?}" "${RUNNER_APP_KEY:?}" "${RUNNER_GROUP:?}"
+: "${RUNNER_LABELS:?}" "${RUNNER_NAME_PREFIX:?}" "${RUNNER_USER:?}" "${RUNNER_HOME:?}"
+: "${RUNNER_TARBALL:?}" "${RUNNER_DIR:?}"
+
+API=https://api.github.com
+
+reset() {
+  pkill -KILL -u "$RUNNER_USER" || true
+  crontab -r -u "$RUNNER_USER" 2>/dev/null || true
+  find "$RUNNER_HOME" -mindepth 1 -delete
+  find /dev/shm -mindepth 1 -user "$RUNNER_USER" -delete 2>/dev/null || true
+  rm -rf "$RUNNER_DIR"
+  install -d -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0750 "$RUNNER_DIR"
+  tar -xzf "$RUNNER_TARBALL" -C "$RUNNER_DIR" --no-same-owner
+  chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR"
+}
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+app_jwt() {
+  local now header payload signature
+  now=$(date +%s)
+  header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+  payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$RUNNER_APP_CLIENT_ID" | b64url)
+  signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$RUNNER_APP_KEY" -binary | b64url)
+  printf '%s.%s.%s' "$header" "$payload" "$signature"
+}
+
+# github BEARER METHOD PATH [JSON]
+github() {
+  local bearer=$1 method=$2 path=$3 body=${4:-}
+  local args=(--fail-with-body --silent --show-error --retry 3
+    --request "$method"
+    --header 'Accept: application/vnd.github+json'
+    --header 'X-GitHub-Api-Version: 2022-11-28')
+  if [[ -n $body ]]; then
+    args+=(--data-binary "$body")
+  fi
+  curl "${args[@]}" --header @<(printf 'Authorization: Bearer %s\n' "$bearer") "$API$path"
+}
+
+run() {
+  local jwt installation token group_id name labels body jitconfig
+  jwt=$(app_jwt)
+  installation=$(github "$jwt" GET "/orgs/$RUNNER_ORG/installation" | jq -er .id)
+  token=$(github "$jwt" POST "/app/installations/$installation/access_tokens" | jq -er .token)
+
+  group_id=$(github "$token" GET "/orgs/$RUNNER_ORG/actions/runner-groups?per_page=100" |
+    jq -er --arg g "$RUNNER_GROUP" '.runner_groups[] | select(.name == $g) | .id')
+
+  name="$RUNNER_NAME_PREFIX-$(date +%Y%m%d%H%M%S)"
+  labels=$(jq -cn --arg l "$RUNNER_LABELS" '$l | split(",")')
+  body=$(jq -cn --arg n "$name" --argjson g "$group_id" --argjson l "$labels" \
+    '{name: $n, runner_group_id: $g, labels: $l, work_folder: "_work"}')
+  jitconfig=$(github "$token" POST "/orgs/$RUNNER_ORG/actions/runners/generate-jitconfig" "$body" |
+    jq -er .encoded_jit_config)
+  unset jwt token
+
+  echo "Registered $name in runner group $RUNNER_GROUP; waiting for one job."
+  cd "$RUNNER_DIR"
+  exec runuser -u "$RUNNER_USER" -- env -i \
+    HOME="$RUNNER_HOME" USER="$RUNNER_USER" LANG=C.UTF-8 \
+    PATH=/usr/local/bin:/usr/bin:/bin \
+    "$RUNNER_DIR/run.sh" --jitconfig "$jitconfig"
+}
+
+case "${1:-}" in
+  reset) reset ;;
+  run) run ;;
+  *) echo "usage: $0 reset|run" >&2; exit 2 ;;
+esac

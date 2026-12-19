@@ -1,0 +1,21 @@
+---
+# A job that asks for the Runner from outside the runner group's allowlist. It
+# must stay queued. Cancel the run after you have seen that.
+name: Runner deny test
+
+"on":
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  direct:
+    name: Direct job (must stay queued)
+    runs-on: [self-hosted, homelab]
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Fail, because the Runner took this job
+        run: |
+          echo "::error::The Runner took a job from a workflow outside its allowlist."
+          exit 1

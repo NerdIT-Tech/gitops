@@ -1,0 +1,15 @@
+---
+# Run the Runner test by hand. From main, the job must run on the Runner after
+# a homelab-plan approval. From any other branch, it must stay queued.
+name: Runner smoke test
+
+"on":
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test:
+    name: Runner test
+    uses: ./.github/workflows/runner-test.yml
+    permissions: {}
