@@ -26,6 +26,18 @@ A job can't read the App key or the installation token. It can't leave
 anything behind for the next job either: no process, no file in its home, no
 change to the runner binaries.
 
+## Host key
+
+The Runner uses DHCP, so Ansible checks its host key under the name
+`runner01`, not under its address. After you create or rebuild the Runner,
+read its key through the guest agent, which doesn't trust the network, and
+add it under that name:
+
+```sh
+ssh root@<node> 'qm guest exec 200 -- cat /etc/ssh/ssh_host_ed25519_key.pub' \
+  | jq -r '."out-data"' | awk '{print "runner01", $1, $2}' >> ~/.ssh/known_hosts
+```
+
 ## Inputs
 
 See `meta/argument_specs.yml`. `runner_org`, `runner_app_client_id`,

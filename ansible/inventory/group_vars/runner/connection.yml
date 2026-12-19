@@ -3,3 +3,7 @@
 # tofu/variables.tf. Root login stays off on the Runner.
 ansible_user: ansible
 ansible_become: true
+# The Runner's DHCP address changes, so check its host key under its name,
+# not under whatever address it has today. Add the key to known_hosts under
+# "runner01" after each rebuild (ansible/roles/runner/README.md).
+ansible_ssh_common_args: -o HostKeyAlias={{ inventory_hostname }}
