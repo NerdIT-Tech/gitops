@@ -23,7 +23,7 @@
   ansible.builtin.copy:
     dest: /etc/sysctl.d/90-runner.conf
     content: |
-      # {{ ansible_managed }}
+      # Managed by Ansible (runner role). Local changes are overwritten.
       net.ipv6.conf.all.disable_ipv6 = 1
       net.ipv6.conf.default.disable_ipv6 = 1
     owner: root
@@ -60,7 +60,9 @@
     - {path: "{{ runner_config_dir }}", mode: "0700"}
   loop_control:
     label: "{{ item.path }}"
+  register: runner_directories
 
+# In check mode on a new Runner the directory does not exist yet.
 - name: Download the pinned actions/runner release
   ansible.builtin.get_url:
     url: "https://github.com/actions/runner/releases/download/v{{ runner_version }}/actions-runner-linux-x64-{{ runner_version }}.tar.gz"
@@ -69,6 +71,7 @@
     owner: root
     group: root
     mode: "0644"
+  when: not (ansible_check_mode and runner_directories is changed)
   notify: Restart actions-runner
 
 - name: Install the GitHub App private key
