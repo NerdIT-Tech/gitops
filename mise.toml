@@ -46,20 +46,23 @@ run = "sops exec-env secrets/secrets.enc.yaml 'tofu -chdir=tofu plan'"
 description = "Provisioning: apply the OpenTofu plan (humans only)"
 run = "sops exec-env secrets/secrets.enc.yaml 'tofu -chdir=tofu apply'"
 
+# The tasks below take extra ansible-playbook arguments. mise shell-quotes each
+# one in $usage_args (for example '-e' 'a=b'), so eval it back into "$@";
+# a bare $usage_args would hand ansible-playbook the quotes as text.
 [tasks.check]
 description = "Configuration: dry-run the playbook with --check --diff"
 usage = 'arg "[args]..." help="Extra ansible-playbook arguments, for example --limit pve02" var=#true'
-run = "sops exec-env secrets/secrets.enc.yaml 'ansible-playbook ansible/site.yml --check --diff $usage_args'"
+run = "sops exec-env secrets/secrets.enc.yaml 'eval \"set -- $usage_args\"; ansible-playbook ansible/site.yml --check --diff \"$@\"'"
 
 [tasks.configure]
 description = "Configuration: run the playbook (humans only)"
 usage = 'arg "[args]..." help="Extra ansible-playbook arguments, for example --limit pve02" var=#true'
-run = "sops exec-env secrets/secrets.enc.yaml 'ansible-playbook ansible/site.yml $usage_args'"
+run = "sops exec-env secrets/secrets.enc.yaml 'eval \"set -- $usage_args\"; ansible-playbook ansible/site.yml \"$@\"'"
 
 [tasks.cluster-check]
 description = "Configuration: read-only check of Cluster state (safe to run)"
 usage = 'arg "[args]..." help="Extra ansible-playbook arguments, for example --limit pve02 -e cluster_check_survivor=true" var=#true'
-run = "sops exec-env secrets/secrets.enc.yaml 'ansible-playbook ansible/cluster-check.yml $usage_args'"
+run = "sops exec-env secrets/secrets.enc.yaml 'eval \"set -- $usage_args\"; ansible-playbook ansible/cluster-check.yml \"$@\"'"
 
 [tasks.runner-key]
 description = "Fetch the Runner's GitHub App key from the Vault (Bitwarden) into tmpfs"
