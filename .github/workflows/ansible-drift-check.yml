@@ -1,0 +1,68 @@
+---
+# Reusable Drift check on the Runner (ADR 0010). The org runner group admits
+# only reusable workflows on main, so ansible-drift.yml calls this file at
+# @main. It checks main against every Node with the fixed scope of ADR 0008,
+# and fails on Drift or on a failed check. The job summary tells the two apart
+# and names only hosts and tasks; the diff stays in the job log.
+name: Ansible Drift check
+
+"on":
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check main against the Nodes
+    runs-on: [self-hosted, homelab]
+    environment: homelab-drift
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    # Its own group, so a Drift run never replaces a pending configure run.
+    concurrency:
+      group: ansible-drift
+      cancel-in-progress: false
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Ansible
+        uses: ./.github/actions/ansible-runner-setup
+        with:
+          ssh-private-key: ${{ secrets.CI_SSH_PRIVATE_KEY }}
+          known-hosts: ${{ vars.NODES_KNOWN_HOSTS }}
+
+      # A "changed" result is Drift. Ansible exits 0 on it in check mode, so
+      # the summary step below is the one that fails the run on Drift.
+      - name: Check the Nodes with --check --diff
+        id: check
+        env:
+          PROXMOX_URL: ${{ secrets.PROXMOX_URL }}
+          PROXMOX_USER: ${{ secrets.PROXMOX_USER }}
+          PROXMOX_TOKEN_ID: ${{ secrets.PROXMOX_TOKEN_ID }}
+          PROXMOX_TOKEN_SECRET: ${{ secrets.PROXMOX_TOKEN_SECRET }}
+          PROXMOX_ROOT_PASSWORD: ${{ secrets.PROXMOX_ROOT_PASSWORD }}
+          ANSIBLE_NOCOLOR: "1"
+        run: |
+          set +e
+          scripts/ci-ansible.sh check all 2>&1 | tee "$RUNNER_TEMP/check.log"
+          code="${PIPESTATUS[0]}"
+          echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Write the job summary
+        if: always()
+        env:
+          EXIT_CODE: ${{ steps.check.outputs.exit-code }}
+        run: |
+          python3 scripts/check_summary.py --exit-code "$EXIT_CODE" "$RUNNER_TEMP/check.log" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop the SSH agent
+        if: always()
+        run: ssh-agent -k > /dev/null 2>&1 || true
