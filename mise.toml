@@ -8,6 +8,7 @@ sops = "3.13.3"
 age = "1.4.0"
 tflint = "0.66.0"
 gitleaks = "8.30.1"
+"aqua:rhysd/actionlint" = "1.7.9"
 "npm:@bitwarden/cli" = "2026.11.2"
 "pipx:pre-commit" = "4.7.0"
 
@@ -89,6 +90,8 @@ run = [
   "ansible-playbook -i ansible/inventory/nodes.yml ansible/cluster-check.yml --syntax-check",
   "ansible-playbook -i ansible/inventory/nodes.yml ansible/runner.yml --syntax-check",
   "python -m unittest discover -s ansible/tests",
+  "python -m unittest discover -s scripts/tests",
+  "actionlint",
   "ansible-playbook -i localhost, ansible/test-cluster-status-parsing.yml",
   "ansible-playbook -i localhost, ansible/test-cluster-check-parsing.yml",
   "ansible-playbook -i localhost, ansible/test-zfs-parsing.yml",
