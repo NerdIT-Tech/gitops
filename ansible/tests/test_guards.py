@@ -101,11 +101,13 @@ class GuardTests(unittest.TestCase):
                 self.assert_fails_with("community.proxmox", "version")
 
     def test_a_site_play_without_any_errors_fatal_fails(self):
-        self.write("site.yml", GOOD_SITE.replace("  any_errors_fatal: true\n  roles:\n    - role: beta", "  roles:\n    - role: beta"))
+        second_play = "  any_errors_fatal: true\n  roles:\n    - role: beta"
+        self.write("site.yml", GOOD_SITE.replace(second_play, "  roles:\n    - role: beta"))
         self.assert_fails_with("Second", "any_errors_fatal")
 
     def test_a_site_play_with_any_errors_fatal_false_fails(self):
-        self.write("site.yml", GOOD_SITE.replace("true\n  roles:\n    - role: alpha", "false\n  roles:\n    - role: alpha"))
+        first_play = "true\n  roles:\n    - role: alpha"
+        self.write("site.yml", GOOD_SITE.replace(first_play, "false\n  roles:\n    - role: alpha"))
         self.assert_fails_with("First", "any_errors_fatal")
 
     def test_a_collection_given_as_a_bare_name_fails(self):
