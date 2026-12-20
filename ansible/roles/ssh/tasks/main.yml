@@ -70,3 +70,7 @@
     mode: "0644"
     validate: /usr/sbin/sshd -t -f %s
   notify: Reload sshd
+
+- name: TEMPORARY non-idempotent task (do not merge)
+  ansible.builtin.command: /bin/true
+  changed_when: true
