@@ -1,0 +1,88 @@
+# Configuration test suite: gates
+
+This page is the gate table for the Configuration test suite. For each job, it gives the trigger, whether the job is a required check, its timeout, and its concurrency group. The decisions behind each row live in the tickets of [Map: Configuration test suite](https://github.com/NerdIT-Tech/gitops/issues/45). The table itself comes from [What is the final gate table?](https://github.com/NerdIT-Tech/gitops/issues/63).
+
+None of these workflows exists yet. Build them to match this page, and change this page when a decision changes.
+
+## Layers
+
+The suite has these layers:
+
+- **`lint`**: `mise run lint`, including the Layer 1 guards from [What does Layer 1 still need?](https://github.com/NerdIT-Tech/gitops/issues/50) and the `any_errors_fatal` guard from [Which negative cases does a Rehearsal run?](https://github.com/NerdIT-Tech/gitops/issues/61).
+- **Role tests**: Molecule with Podman on hosted runners, from [Where do role tests run, and on which gate?](https://github.com/NerdIT-Tech/gitops/issues/52) and [Which roles get Molecule first?](https://github.com/NerdIT-Tech/gitops/issues/54).
+- **Rehearsals**: the clean Rehearsal from [Is there a throwaway set of Nodes, where does it run, and what is it called?](https://github.com/NerdIT-Tech/gitops/issues/53), the main-first Rehearsal from [Does a Rehearsal apply main first, then the change?](https://github.com/NerdIT-Tech/gitops/issues/62), and the interrupted Rehearsal from [Which negative cases does a Rehearsal run?](https://github.com/NerdIT-Tech/gitops/issues/61).
+- **Check and configure** on the Runner after merge, from [ADR 0008](adr/0008-check-and-configure-the-nodes-after-merge-behind-approvals.md).
+- **Drift** on the Runner, daily, from [ADR 0010](adr/0010-detect-drift-nightly-without-approval.md).
+
+## Gate table
+
+All times are UTC. Timeouts are `timeout-minutes` values.
+
+| Workflow | Job | Trigger | Required check | Timeout (minutes) | Concurrency |
+|---|---|---|---|---|---|
+| `lint.yml` | `lint` | Pull request, `workflow_dispatch` | `lint` | 10 | Per pull request, cancel superseded runs |
+| `role-tests.yml` | Path filter | Pull request | No | 5 | Per pull request, cancel superseded runs |
+| `role-tests.yml` | One job per scenario | Pull request (changed roles, or all eight on a shared change); Monday 09:24; `workflow_dispatch` (all eight) | No | 20 each | Pull request: per pull request, cancel superseded runs. Schedule and dispatch: own group, never cancelled |
+| `role-tests.yml` | Summary | Same as the scenarios | `role-tests` | 5 | Same as the scenarios |
+| `rehearsal.yml` | Path filter | Pull request | No | 5 | Per pull request, cancel superseded runs |
+| `rehearsal.yml` | Clean Rehearsal | Pull request; Monday 09:36; `workflow_dispatch` | No | 60 | Pull request: per pull request, cancel superseded runs. Schedule and dispatch: own group, never cancelled |
+| `rehearsal.yml` | Main-first Rehearsal | Pull request only | No | 90 | Per pull request, cancel superseded runs |
+| `rehearsal.yml` | Interrupted Rehearsal | Monday 09:36; `workflow_dispatch` | No | 90 | Own group, never cancelled |
+| `rehearsal.yml` | Summary of the clean and main-first Rehearsals | Pull request | `rehearsal` | 5 | Per pull request, cancel superseded runs |
+| `ansible-configure.yml` | Check, behind `homelab-apply` | Push to `main` that touches `ansible/**`; `workflow_dispatch` | No | 20 | `ansible-configure` |
+| `ansible-configure.yml` | Configure, behind a second `homelab-apply` approval | After check | No | 45 | `ansible-configure` |
+| `ansible-drift.yml` | Drift check, under `homelab-drift` | Daily 09:12; `workflow_dispatch` | No | 20 | `ansible-drift` |
+
+A `workflow_dispatch` run of `rehearsal.yml` runs what the weekly schedule runs: the clean and interrupted Rehearsals in parallel.
+
+## Required checks on `main`
+
+The ruleset on `main` requires `lint`, `role-tests`, and `rehearsal`. Provisioning adds `Plan` ([ADR 0007](adr/0007-plan-and-apply-provisioning-on-the-runner-behind-approvals.md)), which this suite doesn't decide.
+
+The ruleset also requires the branch to be up to date before merge. That rule makes the main-first Rehearsal's base SHA the tip of `main` at merge. The cost is that each merge makes other open pull requests update and rerun their checks, including a Rehearsal of up to 90 minutes. There's no merge queue and no `merge_group` trigger.
+
+Each required check comes from a summary job that always reports, so a path filter never leaves a check pending:
+
+- The summary job runs with `if: always()`.
+- It passes when every job it needs succeeded or was skipped, which includes an empty matrix and a skip from the path filter.
+- It fails when any job it needs reports `failure` or `cancelled`.
+
+## Pull request gates
+
+The `lint`, `role-tests`, and `rehearsal` gates run on every pull request:
+
+- They use the default `pull_request` types (`opened`, `synchronize`, and `reopened`), so they also run on drafts.
+- They run on hosted runners with no secrets and no environment, so fork pull requests run them as they are. The repository keeps GitHub's default approval for first-time contributors.
+- Nothing in this suite runs on a push to `main` except check and configure.
+
+## Concurrency
+
+Each pull request workflow uses this concurrency group:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```
+
+A newer push cancels the older run of the same pull request. Scheduled and dispatched runs fall into the `github.ref` group and are never cancelled, so a pull request never cancels a weekly run. The Runner workflows keep the groups that ADRs 0008 and 0010 set.
+
+## Schedules
+
+Each schedule starts a few minutes after the hour, because GitHub can delay or drop scheduled runs at the start of the hour under load:
+
+| Schedule | Time (UTC) | Runs on |
+|---|---|---|
+| Drift | Daily 09:12 | The Runner |
+| Role tests | Monday 09:24 | Hosted runners |
+| Rehearsals (clean and interrupted) | Monday 09:36 | Hosted runners |
+
+Drift uses the Runner and the other schedules use hosted runners, so they never compete for a runner. The stagger only spreads out the failure emails. GitHub turns off schedules in a public repository after 60 days with no repository activity. After a quiet stretch, turn them back on.
+
+## Timeouts and failures
+
+A job that runs over its timeout fails, and its summary check turns red. No job retries itself, and no job uses `continue-on-error`. To recover, rerun the failed jobs by hand. If the Proxmox VE installer turns out to be flaky in practice, open a ticket instead of adding a retry.
+
+When a scheduled run fails, GitHub emails the owner. No job opens an issue or a comment.
+
+The Rehearsal and Role test timeouts are estimates, because nobody has timed a run yet. After the first real runs, set each timeout to about twice the measured time, rounded up to 5 minutes, and update this table. The check, configure, and Drift timeouts come from ADRs 0008 and 0010.
