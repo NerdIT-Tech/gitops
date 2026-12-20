@@ -1,0 +1,36 @@
+---
+# The check step of every Role test. It runs the scenario's converge playbook
+# with --check --diff against the converged container and fails unless the
+# recap reports changed=0, the same test that Drift runs against the Cluster.
+# Molecule runs it as the side_effect step.
+- name: Check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    role_test_inventory: "{{ lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE') | dirname }}"
+    role_test_converge: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml"
+  tasks:
+    - name: Run the converge playbook with --check --diff
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+          - --check
+          - --diff
+          - --inventory
+          - "{{ role_test_inventory }}"
+          - "{{ role_test_converge }}"
+      register: role_test_check
+      changed_when: false
+
+    - name: Show the check output
+      ansible.builtin.debug:
+        var: role_test_check.stdout_lines
+
+    - name: Fail when check mode would change anything
+      ansible.builtin.assert:
+        that: role_test_check.stdout is not search('changed=[1-9]')
+        fail_msg: >-
+          Check mode after converge reports changes, so a Drift check would
+          report drift on a converged Node. See the diff above.
+        quiet: true
