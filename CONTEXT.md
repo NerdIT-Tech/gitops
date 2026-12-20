@@ -40,6 +40,10 @@ _Avoid_: Provisioning, deploying
 A hand apply or configure from the devcontainer of work that CI normally does, run only because the pipeline can't run it. Work that CI never does, such as a reboot or a Runner change, is not break-glass.
 _Avoid_: Emergency deploy, manual override, hotfix
 
+**Role test**:
+A test of one Ansible role in a throwaway container on a GitHub-hosted runner, run on each pull request and weekly. It never reaches the Cluster, the Runner, or any secret, so a passing Role test says nothing about Proxmox behavior.
+_Avoid_: Molecule test, integration test, CI check
+
 **Bootstrap**:
 The one manual step per Node: installing the owner's public key for root with a key-copy command. Everything after it is Configuration.
 _Avoid_: Provisioning, setup playbook, first run
