@@ -48,6 +48,10 @@ _Avoid_: Config skew, out of sync
 A test of one Ansible role in a throwaway container on a GitHub-hosted runner, run on each pull request and weekly. It never reaches the Cluster, the Runner, or any secret, so a passing Role test says nothing about Proxmox behavior.
 _Avoid_: Molecule test, integration test, CI check
 
+**Rehearsal**:
+A run of the whole Configuration against a throwaway copy of the Cluster's topology: two nested Proxmox VE hosts and a QDevice, built and destroyed in one job on a GitHub-hosted runner. It runs the hand-only steps that CI never runs on the Cluster. It never reaches the Cluster, the Runner, or any secret. Its nested hosts are not Nodes and are not part of the Cluster.
+_Avoid_: Staging, test environment, sandbox, E2E test, test cluster
+
 **Bootstrap**:
 The one manual step per Node: installing the owner's public key for root with a key-copy command. Everything after it is Configuration.
 _Avoid_: Provisioning, setup playbook, first run
