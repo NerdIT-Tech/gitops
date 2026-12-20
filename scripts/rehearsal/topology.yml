@@ -1,0 +1,10 @@
+---
+# The Rehearsal's private bridge, passed to every Rehearsal run as extra vars.
+# site.yml loads these from vars/shared.yml and group_vars/all.yml, where they
+# hold the Cluster's real addresses. Only the addresses change; every other
+# value comes from the real files, so a missing variable still fails the run.
+# rehearsal.sh builds the bridge with the same addresses.
+management_network: 10.99.0.0/24
+# The runner serves time to the bridge, as the router does for the Cluster.
+time_server: 10.99.0.1
+qdevice_host_address: 10.99.0.13

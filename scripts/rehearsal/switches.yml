@@ -1,0 +1,7 @@
+---
+# Every hand-only switch (ADR 0009), on for each Rehearsal run. Join and
+# QDevice have no switch: site.yml runs them whenever they have work to do.
+reboot_allow: true
+zfs_create_pool: true
+firewall_enable_switch: true
+upgrade_run: true

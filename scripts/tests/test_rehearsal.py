@@ -1,0 +1,167 @@
+"""Tests for the Rehearsal build script and workflow, run by `mise run lint`.
+
+They cover what a Rehearsal can't show cheaply: the throwaway inventory and the
+`changed=0` check of `scripts/rehearsal/rehearsal.sh`, and the gate shape of
+`rehearsal.yml`. They never boot a VM. The Rehearsal itself is the test of the
+build. Run them with `python -m unittest discover -s scripts/tests`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "rehearsal" / "rehearsal.sh"
+WORKFLOW = ROOT / ".github" / "workflows" / "rehearsal.yml"
+
+
+def rehearsal(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        env={**os.environ, **env},
+        check=False,
+    )
+
+
+class ThrowawayInventory(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.work = pathlib.Path(self.tmp.name)
+        result = rehearsal("inventory", REHEARSAL_DIR=str(self.work))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        listed = subprocess.run(
+            ["ansible-inventory", "-i", str(self.work / "inventory"), "--list"],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=ROOT / "ansible",
+        )
+        self.inventory = json.loads(listed.stdout)
+        self.hostvars = self.inventory["_meta"]["hostvars"]
+
+    def test_has_the_groups_of_the_node_and_qdevice_inventories(self) -> None:
+        self.assertEqual(sorted(self.inventory["nodes"]["hosts"]), ["pve01", "pve02"])
+        self.assertEqual(self.inventory["seed"]["hosts"], ["pve01"])
+        self.assertEqual(self.inventory["qdevice"]["hosts"], ["qdevice01"])
+        self.assertIn("seed", self.inventory["nodes"]["children"])
+
+    def test_points_every_host_at_the_bridge(self) -> None:
+        addresses = {host: v["ansible_host"] for host, v in self.hostvars.items()}
+        self.assertEqual(
+            addresses,
+            {"pve01": "10.99.0.11", "pve02": "10.99.0.12", "qdevice01": "10.99.0.13"},
+        )
+
+    def test_loads_the_real_group_vars(self) -> None:
+        # From ansible/inventory/group_vars, not from the throwaway inventory.
+        self.assertEqual(self.hostvars["pve01"]["ansible_user"], "root")
+        self.assertEqual(self.hostvars["pve02"]["hostname_domain"], "canady.cloud")
+        self.assertIn("preflight_seed_node", self.hostvars["pve01"])
+
+    def test_gives_each_nested_host_a_mirror_of_two_virtio_disks(self) -> None:
+        for host in ("pve01", "pve02"):
+            with self.subTest(host=host):
+                self.assertEqual(self.hostvars[host]["zfs_layout"], "mirror")
+                self.assertEqual(
+                    self.hostvars[host]["zfs_disks"],
+                    ["/dev/disk/by-id/virtio-zfs0", "/dev/disk/by-id/virtio-zfs1"],
+                )
+
+    def test_never_reads_the_proxmox_api_inventory(self) -> None:
+        self.assertNotIn("runner", self.inventory)
+
+
+class IdempotenceCheck(unittest.TestCase):
+    RECAP = """
+PLAY RECAP *********************************************************************
+pve01                      : ok=80   changed={a}    unreachable=0    failed=0    skipped=20   rescued=0    ignored=0
+pve02                      : ok=78   changed={b}    unreachable=0    failed=0    skipped=22   rescued=0    ignored=0
+qdevice01                  : ok=9    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0
+"""
+
+    def check(self, text: str) -> subprocess.CompletedProcess[str]:
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as log:
+            log.write(text)
+        self.addCleanup(os.unlink, log.name)
+        return rehearsal("assert-idempotent", log.name)
+
+    def test_passes_when_every_host_reports_changed_0(self) -> None:
+        result = self.check(self.RECAP.format(a=0, b=0))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fails_and_names_the_host_that_changed(self) -> None:
+        result = self.check(self.RECAP.format(a=0, b=2))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("pve02", result.stdout)
+        self.assertNotIn("pve01 ", result.stdout)
+
+    def test_fails_when_the_log_has_no_recap(self) -> None:
+        result = self.check("ERROR! the playbook could not be parsed\n")
+        self.assertEqual(result.returncode, 1)
+
+
+class RehearsalWorkflow(unittest.TestCase):
+    def setUp(self) -> None:
+        # YAML 1.1 reads the bare key `on` as True, so this repo quotes it.
+        self.workflow = yaml.safe_load(WORKFLOW.read_text())
+        self.jobs = self.workflow["jobs"]
+
+    def test_triggers(self) -> None:
+        on = self.workflow["on"]
+        self.assertEqual(on["pull_request"], None)
+        self.assertEqual(on["schedule"], [{"cron": "36 9 * * 1"}])
+        self.assertIn("workflow_dispatch", on)
+
+    def test_concurrency_follows_the_gate_table(self) -> None:
+        self.assertEqual(
+            self.workflow["concurrency"],
+            {
+                "group": "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+                "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+            },
+        )
+
+    def test_timeouts_follow_the_gate_table(self) -> None:
+        timeouts = {name: job["timeout-minutes"] for name, job in self.jobs.items()}
+        self.assertEqual(timeouts["changes"], 5)
+        self.assertEqual(timeouts["clean"], 60)
+        self.assertEqual(timeouts["rehearsal"], 5)
+
+    def test_summary_always_reports_on_pull_requests(self) -> None:
+        summary = self.jobs["rehearsal"]
+        self.assertEqual(summary["name"], "rehearsal")
+        self.assertIn("always()", summary["if"])
+        self.assertIn("github.event_name == 'pull_request'", summary["if"])
+        self.assertIn("clean", summary["needs"])
+        self.assertIn("changes", summary["needs"])
+
+    def test_no_secrets_no_environment_no_retries(self) -> None:
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertNotIn("secrets.", WORKFLOW.read_text())
+        for name, job in self.jobs.items():
+            with self.subTest(job=name):
+                self.assertNotIn("environment", job)
+                self.assertNotIn("continue-on-error", job)
+                self.assertTrue(job["runs-on"].startswith("ubuntu-"), job["runs-on"])
+
+    def test_actions_are_pinned_to_a_commit(self) -> None:
+        for name, job in self.jobs.items():
+            for step in job.get("steps", []):
+                uses = step.get("uses")
+                if uses and not uses.startswith("./"):
+                    with self.subTest(job=name, uses=uses):
+                        self.assertRegex(uses, r"@[0-9a-f]{40}$")
+
+
+if __name__ == "__main__":
+    unittest.main()
