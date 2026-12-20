@@ -1,0 +1,49 @@
+---
+# Check and configure the Nodes after merge, behind two homelab-apply
+# approvals (ADR 0008). Approve check, read its diff in the job log, then
+# approve configure. Agents never start or approve this workflow (AGENTS.md).
+#
+# The scope is fixed in scripts/ci-ansible.sh: the Nodes only, without the
+# cluster and qdevice tags, and with no extra variables. A push runs every
+# Node, one at a time. A dispatch can pick one Node.
+name: Ansible configure
+
+"on":
+  push:
+    branches: [main]
+    paths: ["ansible/**"]
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Nodes to check and configure
+        type: choice
+        options: [all, pve01, pve02]
+        default: all
+
+permissions:
+  contents: read
+
+# The newest pending run replaces an older one, because Ansible converges to
+# the newest commit. A running job is never cancelled.
+concurrency:
+  group: ansible-configure
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check
+    uses: NerdIT-Tech/gitops/.github/workflows/ansible-check.yml@main
+    permissions:
+      contents: read
+    with:
+      limit: ${{ inputs.limit || 'all' }}
+
+  # Runs only if check passed on every host.
+  configure:
+    name: Configure
+    needs: check
+    uses: NerdIT-Tech/gitops/.github/workflows/ansible-configure-nodes.yml@main
+    permissions:
+      contents: read
+    with:
+      limit: ${{ inputs.limit || 'all' }}
