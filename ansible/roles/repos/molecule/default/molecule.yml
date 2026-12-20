@@ -1,0 +1,4 @@
+---
+# TEMPORARY: a stand-in second scenario that proves the matrix in PR #77.
+scenario:
+  name: default

@@ -1,0 +1,8 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Stand in for the repos role
+      ansible.builtin.debug:
+        msg: Stand-in scenario
