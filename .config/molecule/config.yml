@@ -1,4 +1,5 @@
 ---
+# TEMPORARY: touch shared setup (do not merge).
 # The Molecule base config that every Role test scenario reuses. Molecule finds
 # this file at the repository root and merges each scenario's molecule.yml on
 # top of it. Run a scenario from its role's folder, for example
