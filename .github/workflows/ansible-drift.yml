@@ -1,0 +1,22 @@
+---
+# Check main against the Nodes every day, with no approval (ADR 0010). A
+# "changed" result, or a failed or unreachable host, fails the run, and
+# GitHub's failure email is the only alert. The job summary names the host and
+# the cause.
+name: Ansible Drift
+
+"on":
+  # Off the hour, because GitHub can delay or drop runs at the start of the hour.
+  schedule:
+    - cron: "12 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Drift
+    uses: NerdIT-Tech/gitops/.github/workflows/ansible-drift-check.yml@main
+    permissions:
+      contents: read

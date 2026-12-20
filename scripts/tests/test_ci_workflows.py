@@ -157,5 +157,68 @@ class AnsibleConfigureWorkflow(unittest.TestCase):
                 self.assertNotIn(forbidden, text)
 
 
+class AnsibleDriftWorkflow(unittest.TestCase):
+    """The daily Drift check of ADR 0010."""
+
+    def setUp(self) -> None:
+        self.caller = load_workflow("ansible-drift.yml")
+        self.drift = load_workflow("ansible-drift-check.yml")
+
+    def test_runs_daily_off_the_hour_and_on_dispatch_without_inputs(self) -> None:
+        on = self.caller["on"]
+        self.assertEqual(on["schedule"], [{"cron": "12 9 * * *"}])
+        self.assertIsNone(on["workflow_dispatch"])
+        self.assertEqual(set(on), {"schedule", "workflow_dispatch"})
+
+    def test_calls_the_main_pinned_reusable_workflow_without_inputs(self) -> None:
+        (job,) = self.caller["jobs"].values()
+        self.assertEqual(
+            job["uses"],
+            "NerdIT-Tech/gitops/.github/workflows/ansible-drift-check.yml@main",
+        )
+        self.assertNotIn("with", job)
+        self.assertNotIn("secrets", job)
+        self.assertIsNone(self.drift["on"]["workflow_call"])
+
+    def test_runner_job_uses_homelab_drift_with_least_privilege(self) -> None:
+        (job,) = self.drift["jobs"].values()
+        self.assertEqual(job["runs-on"], ["self-hosted", "homelab"])
+        self.assertEqual(job["environment"], "homelab-drift")
+        self.assertEqual(job["timeout-minutes"], 20)
+        self.assertEqual(job["concurrency"], {"group": "ansible-drift", "cancel-in-progress": False})
+        self.assertNotIn("continue-on-error", job)
+        for workflow in (self.caller, self.drift):
+            self.assertEqual(workflow["permissions"], {"contents": "read"})
+            for each in workflow["jobs"].values():
+                self.assertEqual(each["permissions"], {"contents": "read"})
+
+    def test_checks_every_node_through_the_fixed_scope(self) -> None:
+        self.assertIn("scripts/ci-ansible.sh check all", "\n".join(run_steps(self.drift)))
+
+    def test_summary_step_always_runs_and_tells_drift_from_failure(self) -> None:
+        (job,) = self.drift["jobs"].values()
+        (step,) = [s for s in job["steps"] if "check_summary.py" in s.get("run", "")]
+        self.assertEqual(step["if"], "always()")
+        self.assertIn("GITHUB_STEP_SUMMARY", step["run"])
+
+    def test_workflows_never_widen_the_scope_or_open_issues(self) -> None:
+        names = ("ansible-drift.yml", "ansible-drift-check.yml")
+        text = "".join((WORKFLOWS / name).read_text() for name in names)
+        for forbidden in (
+            "ansible-playbook",
+            "extra-vars",
+            "reboot_allow",
+            "upgrade_run",
+            "firewall_enable_switch",
+            "ANSIBLE_DISPLAY_ARGS_TO_STDOUT",
+            "id-token",
+            "issues",
+            "pull-requests",
+            "ansible-configure",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, text)
+
+
 if __name__ == "__main__":
     unittest.main()

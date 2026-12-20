@@ -27,6 +27,10 @@ runs:
       run: |
         uv sync --locked
         echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+        # mise.toml sets this locally, but CI doesn't load mise, and Ansible
+        # finds no ansible.cfg in the repository root.
+        echo "ANSIBLE_CONFIG=$GITHUB_WORKSPACE/ansible/ansible.cfg" >> "$GITHUB_ENV"
+        export ANSIBLE_CONFIG="$GITHUB_WORKSPACE/ansible/ansible.cfg"
         .venv/bin/ansible-galaxy collection install -r ansible/requirements.yml
 
     - name: Trust the Node host keys
