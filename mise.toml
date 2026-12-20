@@ -89,6 +89,7 @@ run = [
   "ansible-playbook -i ansible/inventory/nodes.yml ansible/cluster-check.yml --syntax-check",
   "ansible-playbook -i ansible/inventory/nodes.yml ansible/runner.yml --syntax-check",
   "python -m unittest discover -s ansible/tests",
+  "python -m unittest discover -s scripts/tests",
   "ansible-playbook -i localhost, ansible/test-cluster-status-parsing.yml",
   "ansible-playbook -i localhost, ansible/test-cluster-check-parsing.yml",
   "ansible-playbook -i localhost, ansible/test-zfs-parsing.yml",

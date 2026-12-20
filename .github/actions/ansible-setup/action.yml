@@ -1,0 +1,55 @@
+---
+# Prepare a Runner job to run ansible-playbook against the Nodes: Python and
+# uv from mise.toml, Ansible from uv.lock, the collections, the CI SSH key in
+# an ssh-agent, and the Nodes' host keys. The job stops the agent at its end.
+name: Set up Ansible
+description: Install the pinned Ansible and load the CI SSH key for the Nodes.
+
+inputs:
+  ssh-private-key:
+    description: The CI SSH private key, from the job's environment secret.
+    required: true
+  known-hosts:
+    description: known_hosts lines for every Node, from the job's environment variable.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install Python and uv
+      uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
+      with:
+        version: 2026.12.7
+        install_args: python uv
+        cache: false
+
+    - name: Install Ansible and the collections
+      shell: bash
+      run: |
+        uv sync --locked
+        echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+        echo "ANSIBLE_CONFIG=$GITHUB_WORKSPACE/ansible/ansible.cfg" >> "$GITHUB_ENV"
+        ANSIBLE_CONFIG="$GITHUB_WORKSPACE/ansible/ansible.cfg" \
+          .venv/bin/ansible-galaxy collection install -r ansible/requirements.yml
+
+    - name: Trust only the Nodes' host keys
+      shell: bash
+      env:
+        KNOWN_HOSTS: ${{ inputs.known-hosts }}
+      run: |
+        if [ -z "$KNOWN_HOSTS" ]; then
+          echo "::error::The environment has no NODES_KNOWN_HOSTS variable."
+          exit 1
+        fi
+        printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+        echo "ANSIBLE_SSH_COMMON_ARGS=-o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
+
+    - name: Load the CI SSH key into an ssh-agent
+      shell: bash
+      env:
+        SSH_PRIVATE_KEY: ${{ inputs.ssh-private-key }}
+      run: |
+        eval "$(ssh-agent -s)" > /dev/null
+        printf '%s\n' "$SSH_PRIVATE_KEY" | ssh-add - 2> /dev/null
+        echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
+        echo "SSH_AGENT_PID=$SSH_AGENT_PID" >> "$GITHUB_ENV"
