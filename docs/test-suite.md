@@ -86,3 +86,4 @@ A job that runs over its timeout fails, and its summary check turns red. No job 
 When a scheduled run fails, GitHub emails the owner. No job opens an issue or a comment.
 
 The Rehearsal and Role test timeouts are estimates, because nobody has timed a run yet. After the first real runs, set each timeout to about twice the measured time, rounded up to 5 minutes, and update this table. The check, configure, and Drift timeouts come from ADRs 0008 and 0010.
+
