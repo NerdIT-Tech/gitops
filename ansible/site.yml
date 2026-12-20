@@ -1,12 +1,15 @@
 ---
 # Seven plays: Preflight, Baseline, Reboot, Join, ZFS, QDevice and Firewall. Each is a
 # plain list of roles with one tag per role.
+# Every play sets any_errors_fatal: true, so one failed or unreachable host
+# stops the run for all hosts. `mise run lint` fails a play without it.
 # Roles take their settings from inventory/group_vars/nodes/<role>.yml. Values
 # shared by several roles come from vars/shared.yml; each role entry maps them
 # to that role's own prefixed input.
 
 - name: Preflight
   hosts: nodes
+  any_errors_fatal: true
   gather_facts: false
   vars_files:
     - vars/shared.yml
@@ -19,6 +22,7 @@
 
 - name: Baseline
   hosts: nodes
+  any_errors_fatal: true
   serial: 1
   vars_files:
     - vars/shared.yml
@@ -43,6 +47,7 @@
 
 - name: Reboot
   hosts: nodes
+  any_errors_fatal: true
   serial: 1
   vars_files:
     - vars/shared.yml
@@ -53,6 +58,7 @@
 
 - name: Join
   hosts: nodes
+  any_errors_fatal: true
   serial: 1
   vars_files:
     - vars/shared.yml
@@ -64,6 +70,7 @@
 
 - name: ZFS
   hosts: nodes
+  any_errors_fatal: true
   vars_files:
     - vars/shared.yml
   roles:
@@ -75,6 +82,7 @@
 
 - name: QDevice
   hosts: qdevice:nodes
+  any_errors_fatal: true
   vars_files:
     - vars/shared.yml
   roles:
@@ -93,6 +101,7 @@
 # firewall_enable is passed.
 - name: Firewall
   hosts: nodes
+  any_errors_fatal: true
   serial: 1
   vars_files:
     - vars/shared.yml
