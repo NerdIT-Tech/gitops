@@ -40,6 +40,10 @@ _Avoid_: Provisioning, deploying
 A hand apply or configure from the devcontainer of work that CI normally does, run only because the pipeline can't run it. Work that CI never does, such as a reboot or a Runner change, is not break-glass.
 _Avoid_: Emergency deploy, manual override, hotfix
 
+**Drift**:
+A difference between a Node and what `main`'s Configuration declares, shown as a "changed" result when `main` is checked. A pending reboot or upgrade is not Drift, because CI never does either.
+_Avoid_: Config skew, out of sync
+
 **Role test**:
 A test of one Ansible role in a throwaway container on a GitHub-hosted runner, run on each pull request and weekly. It never reaches the Cluster, the Runner, or any secret, so a passing Role test says nothing about Proxmox behavior.
 _Avoid_: Molecule test, integration test, CI check
