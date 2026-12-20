@@ -1,15 +1,16 @@
 ---
 # Reusable Drift check on the Runner (ADR 0010). The org runner group admits
 # only reusable workflows on main, so ansible-drift.yml calls this file at
-# @main. It checks main against the Nodes with the fixed scope of ADR 0008 and
-# fails on Drift or on a failed check. Its job summary tells the two apart and
-# names only hosts and tasks; the diff stays in the job log.
+# @main. It checks main against every Node with the fixed scope of ADR 0008,
+# and fails on Drift or on a failed check. The job summary tells the two apart
+# and names only hosts and tasks; the diff stays in the job log.
 name: Ansible Drift check
 
 "on":
   workflow_call:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -27,17 +28,18 @@ jobs:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Ansible
-        uses: ./.github/actions/ansible-setup
+        uses: ./.github/actions/ansible-runner-setup
         with:
           ssh-private-key: ${{ secrets.CI_SSH_PRIVATE_KEY }}
           known-hosts: ${{ vars.NODES_KNOWN_HOSTS }}
 
-      # The fixed scope of ADR 0008: no extra variables, no -v, and the plays'
-      # own serial: 1. A "changed" result here is Drift; the next step fails on it.
-      - name: Run the check
+      # A "changed" result is Drift. Ansible exits 0 on it in check mode, so
+      # the summary step below is the one that fails the run on Drift.
+      - name: Check the Nodes with --check --diff
         id: check
         env:
           PROXMOX_URL: ${{ secrets.PROXMOX_URL }}
@@ -48,8 +50,7 @@ jobs:
           ANSIBLE_NOCOLOR: "1"
         run: |
           set +e
-          ansible-playbook ansible/site.yml --check --diff \
-            --limit nodes --skip-tags cluster,qdevice 2>&1 | tee "$RUNNER_TEMP/check.log"
+          scripts/ci-ansible.sh check all 2>&1 | tee "$RUNNER_TEMP/check.log"
           code="${PIPESTATUS[0]}"
           echo "exit-code=$code" >> "$GITHUB_OUTPUT"
           exit "$code"
@@ -62,9 +63,6 @@ jobs:
           python3 scripts/check_summary.py --exit-code "$EXIT_CODE" "$RUNNER_TEMP/check.log" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Stop the ssh-agent
+      - name: Stop the SSH agent
         if: always()
-        run: |
-          if [ -n "${SSH_AGENT_PID:-}" ]; then
-            ssh-agent -k > /dev/null
-          fi
+        run: ssh-agent -k > /dev/null 2>&1 || true

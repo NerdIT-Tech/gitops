@@ -1,0 +1,62 @@
+---
+# Prepare a Runner job to run Ansible against the Nodes (ADR 0008). The
+# calling job checks out the repository first. It runs scripts/ci-ansible.sh
+# next, and stops the agent with `ssh-agent -k` in an `if: always()` step.
+name: Set up Ansible on the Runner
+description: Install the pinned Ansible, trust the Node host keys, and load the CI SSH key.
+
+inputs:
+  ssh-private-key:
+    description: The CI SSH key, from the environment secret CI_SSH_PRIVATE_KEY.
+    required: true
+  known-hosts:
+    description: The known_hosts lines of the Nodes, from the repository variable NODES_KNOWN_HOSTS.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      with:
+        version: "0.13.15"
+        enable-cache: false
+
+    - name: Install Ansible and the collections
+      shell: bash
+      run: |
+        uv sync --locked
+        echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+        # mise.toml sets this locally, but CI doesn't load mise, and Ansible
+        # finds no ansible.cfg in the repository root.
+        echo "ANSIBLE_CONFIG=$GITHUB_WORKSPACE/ansible/ansible.cfg" >> "$GITHUB_ENV"
+        export ANSIBLE_CONFIG="$GITHUB_WORKSPACE/ansible/ansible.cfg"
+        .venv/bin/ansible-galaxy collection install -r ansible/requirements.yml
+
+    - name: Trust the Node host keys
+      shell: bash
+      env:
+        KNOWN_HOSTS: ${{ inputs.known-hosts }}
+      run: |
+        if [[ -z "$KNOWN_HOSTS" ]]; then
+          echo "::error::Set the repository variable NODES_KNOWN_HOSTS to the known_hosts lines of the Nodes."
+          exit 1
+        fi
+        install -d -m 700 ~/.ssh
+        printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+        chmod 600 ~/.ssh/known_hosts
+
+    # The key lives only in the agent, never on disk, and expires after an hour.
+    - name: Load the CI SSH key
+      shell: bash
+      env:
+        SSH_PRIVATE_KEY: ${{ inputs.ssh-private-key }}
+      run: |
+        if [[ -z "$SSH_PRIVATE_KEY" ]]; then
+          echo "::error::The environment has no CI_SSH_PRIVATE_KEY secret."
+          exit 1
+        fi
+        eval "$(ssh-agent -s -a "$RUNNER_TEMP/ssh-agent.sock")" > /dev/null
+        printf '%s\n' "$SSH_PRIVATE_KEY" | ssh-add -t 3600 -
+        echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
+        echo "SSH_AGENT_PID=$SSH_AGENT_PID" >> "$GITHUB_ENV"

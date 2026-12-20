@@ -1,0 +1,51 @@
+---
+# Reusable check of the Nodes on the Runner (ADR 0008). ansible-configure.yml
+# calls it from main. It waits for homelab-apply approval, because check mode
+# still logs in to the Nodes as root. The diff goes to this job's log only.
+name: Ansible check
+
+"on":
+  workflow_call:
+    inputs:
+      limit:
+        description: Nodes to check, one of all, pve01, or pve02.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the Nodes
+    runs-on: [self-hosted, homelab]
+    environment: homelab-apply
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Ansible
+        uses: ./.github/actions/ansible-runner-setup
+        with:
+          ssh-private-key: ${{ secrets.CI_SSH_PRIVATE_KEY }}
+          known-hosts: ${{ vars.NODES_KNOWN_HOSTS }}
+
+      - name: Check the Nodes with --check --diff
+        env:
+          LIMIT: ${{ inputs.limit }}
+          PROXMOX_URL: ${{ secrets.PROXMOX_URL }}
+          PROXMOX_USER: ${{ secrets.PROXMOX_USER }}
+          PROXMOX_TOKEN_ID: ${{ secrets.PROXMOX_TOKEN_ID }}
+          PROXMOX_TOKEN_SECRET: ${{ secrets.PROXMOX_TOKEN_SECRET }}
+          PROXMOX_ROOT_PASSWORD: ${{ secrets.PROXMOX_ROOT_PASSWORD }}
+        run: scripts/ci-ansible.sh check "$LIMIT"
+
+      - name: Stop the SSH agent
+        if: always()
+        run: ssh-agent -k > /dev/null 2>&1 || true
