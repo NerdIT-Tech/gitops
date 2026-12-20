@@ -1,7 +1,7 @@
 """Unit tests for scripts/role_test_matrix.py, run by `mise run lint`.
 
 The script picks which Role tests a pull request runs. Run these tests with
-`python -m unittest discover -s ansible/tests`.
+`python -m unittest discover -s scripts/tests`.
 """
 
 from __future__ import annotations
