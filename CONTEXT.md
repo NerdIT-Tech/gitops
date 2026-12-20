@@ -36,6 +36,10 @@ _Avoid_: Deploying, building
 Ansible setting up Nodes and Guests.
 _Avoid_: Provisioning, deploying
 
+**Break-glass**:
+A hand apply or configure from the devcontainer of work that CI normally does, run only because the pipeline can't run it. Work that CI never does, such as a reboot or a Runner change, is not break-glass.
+_Avoid_: Emergency deploy, manual override, hotfix
+
 **Bootstrap**:
 The one manual step per Node: installing the owner's public key for root with a key-copy command. Everything after it is Configuration.
 _Avoid_: Provisioning, setup playbook, first run
@@ -51,14 +55,6 @@ _Avoid_: Vault file, env file
 **Vault**:
 Bitwarden, the home of the age private key and the SSH keys. It is not Ansible Vault or HashiCorp Vault, and this repo uses neither.
 _Avoid_: Keystore, password manager
-
-**Host skills**:
-The Claude Code skills in the user's `~/.claude/skills` on the host. The devcontainer sees them read-only.
-_Avoid_: User skills, shared skills, skill sync
-
-**Skills feature**:
-The devcontainer feature that shares the Host skills with the devcontainer. It shares nothing else from `~/.claude`.
-_Avoid_: Skills plugin, sync feature
 
 **Host skills**:
 The Claude Code skills in the user's `~/.claude/skills` on the host. The devcontainer sees them read-only.
