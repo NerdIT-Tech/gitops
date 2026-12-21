@@ -1,0 +1,55 @@
+---
+# Check what a job would find on the Runner: the packages, an unprivileged
+# user, root-only secrets, and a service that starts at boot.
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Assert that every runner dependency is installed
+      ansible.builtin.assert:
+        that: item in ansible_facts['packages']
+      loop: [ca-certificates, curl, git, jq, openssl, tar, unzip, libicu76, libkrb5-3, liblttng-ust1t64, libssl3t64, zlib1g]
+
+    - name: Read the runner user's groups
+      ansible.builtin.command: id --name --groups runner
+      register: runner_groups
+      changed_when: false
+
+    - name: Read the IPv6 setting
+      ansible.builtin.command: sysctl --values net.ipv6.conf.all.disable_ipv6
+      register: runner_ipv6
+      changed_when: false
+
+    - name: Read the cron rule
+      ansible.builtin.slurp:
+        src: /etc/cron.allow
+      register: runner_cron_allow
+
+    - name: Read the App key file
+      ansible.builtin.stat:
+        path: /etc/actions-runner/app.pem
+      register: runner_app_key
+
+    # get_url checked the pinned SHA-256 during converge.
+    - name: Find the runner tarball
+      ansible.builtin.find:
+        paths: /opt/actions-runner
+        patterns: actions-runner-linux-x64-*.tar.gz
+      register: runner_tarball
+
+    - name: Read the service states
+      ansible.builtin.service_facts:
+
+    - name: Assert the Runner's state
+      ansible.builtin.assert:
+        that:
+          - runner_groups.stdout == 'runner'
+          - runner_ipv6.stdout == '1'
+          - runner_cron_allow.content | b64decode == "root\n"
+          - runner_app_key.stat.mode == '0600'
+          - runner_app_key.stat.pw_name == 'root'
+          - runner_tarball.matched == 1
+          - ansible_facts['services']['actions-runner.service']['status'] == 'enabled'

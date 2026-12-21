@@ -1,0 +1,32 @@
+---
+# Read the files and the running name, as Proxmox does when it looks up the
+# Node's own address.
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the host name file
+      ansible.builtin.slurp:
+        src: /etc/hostname
+      register: hostname_file
+
+    - name: Read the hosts file
+      ansible.builtin.slurp:
+        src: /etc/hosts
+      register: hostname_hosts
+
+    - name: Resolve the host name through the hosts file
+      ansible.builtin.command: getent hosts instance
+      register: hostname_lookup
+      changed_when: false
+
+    - name: Assert that the name maps to the Node's address and not to loopback
+      vars:
+        hostname_hosts_lines: "{{ hostname_hosts.content | b64decode | split('\n') }}"
+      ansible.builtin.assert:
+        that:
+          - hostname_file.content | b64decode == "instance\n"
+          - "'192.0.2.21 instance.lab.example instance' in hostname_hosts_lines"
+          - hostname_hosts_lines | select('match', '127\\.0\\.1\\.1') | list | length == 0
+          - hostname_hosts_lines | select('match', '127\\.0\\.0\\.1\\s+localhost') | list | length == 1
+          - hostname_lookup.stdout is match('192\\.0\\.2\\.21\\s')

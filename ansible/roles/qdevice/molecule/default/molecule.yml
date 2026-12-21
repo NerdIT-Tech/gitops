@@ -1,0 +1,36 @@
+---
+# Role test for qdevice: a partial scenario. It covers the package installs on
+# a Node and on the QDevice host. It leaves out the registration on the seed
+# Node: pvecm qdevice setup needs a quorate Cluster and root SSH to the QDevice
+# host, so the seed group is empty here. ansible/tests/test_library.py tests
+# the pve_qdevice module on its own.
+#
+# Two containers, one of each host kind. This list replaces the platform in
+# the base config.
+platforms:
+  - name: instance
+    image: localhost/role-test:trixie
+    pre_build_image: true
+    command: /sbin/init
+    systemd: always
+    groups:
+      - nodes
+  - name: qnetd
+    image: localhost/role-test:trixie
+    pre_build_image: true
+    command: /sbin/init
+    systemd: always
+    groups:
+      - qdevice
+provisioner:
+  name: ansible
+  inventory:
+    hosts:
+      all:
+        children:
+          seed:
+            hosts: {}
+    group_vars:
+      all:
+        # A documentation address (RFC 5737).
+        qdevice_address: 192.0.2.10

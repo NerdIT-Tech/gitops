@@ -1,0 +1,11 @@
+---
+# Role test for fail2ban: a full scenario, so it covers all of the role. The
+# driver, platform, and test sequence come from .config/molecule/config.yml.
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        # A documentation network (RFC 5737), never a real one.
+        fail2ban_ignore_networks:
+          - 192.0.2.0/24

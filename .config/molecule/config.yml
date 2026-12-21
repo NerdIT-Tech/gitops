@@ -22,6 +22,10 @@ ansible:
   env:
     # The scenario's role and its siblings, by name.
     ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/..
+    # The filters and custom modules in ansible/. A real run finds them next to
+    # site.yml and through ansible.cfg. The hostname and qdevice roles use them.
+    ANSIBLE_FILTER_PLUGINS: ${MOLECULE_PROJECT_DIRECTORY}/../../filter_plugins
+    ANSIBLE_LIBRARY: ${MOLECULE_PROJECT_DIRECTORY}/../../library
   playbooks:
     # The check step. Every scenario sits at the same depth below the
     # repository root, so this path works for all of them.

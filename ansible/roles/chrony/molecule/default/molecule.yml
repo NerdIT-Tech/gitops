@@ -1,0 +1,17 @@
+---
+# Role test for chrony: a partial scenario. It covers the package, the
+# configuration file, the restart handler, and idempotence. It leaves out the
+# Debian chrony unit as it ships: that unit needs CAP_SYS_TIME, which a
+# container lacks, and with the capability chronyd would set the clock of the
+# CI machine. So prepare overrides the unit to run chronyd with -x, which
+# never touches the clock, and the server is a documentation address that
+# never answers. The test never shows that the real unit runs or that the
+# clock syncs. The driver, platform, and test sequence come from
+# .config/molecule/config.yml.
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        # A documentation address (RFC 5737), never a real server.
+        chrony_server: 192.0.2.123

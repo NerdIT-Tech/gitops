@@ -1,0 +1,9 @@
+---
+# The image has no package index, and a Node always has one.
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Refresh the package index
+      ansible.builtin.apt:
+        update_cache: true
