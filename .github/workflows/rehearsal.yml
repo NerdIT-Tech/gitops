@@ -132,9 +132,18 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Pass only when every Rehearsal job succeeded or was skipped
+      # The same rule as role-tests: a skip from the path filter is a pass.
+      - name: Fail unless every job passed or was skipped
         env:
-          RESULTS: ${{ toJSON(needs) }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *)
+                echo "::error::A Rehearsal job reported $result."
+                exit 1
+                ;;
+            esac
+          done
