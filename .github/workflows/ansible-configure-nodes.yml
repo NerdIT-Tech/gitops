@@ -62,7 +62,7 @@ jobs:
       - name: Set up Ansible
         uses: ./.github/actions/ansible-runner-setup
         with:
-          ssh-private-key: ${{ secrets.CI_SSH_PRIVATE_KEY }}
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
           known-hosts: ${{ vars.NODES_KNOWN_HOSTS }}
 
       - name: Configure the Nodes
