@@ -437,11 +437,29 @@ show_logs() {
   done
 }
 
+# The Cluster state of each nested host, through root and through the API
+# token that Ansible uses, so a failed run shows which view differs.
+show_cluster() {
+  local host
+  [[ -f $WORK/rehearsal.env ]] || return 0
+  # shellcheck source=/dev/null
+  source "$WORK/rehearsal.env"
+  for host in "${PVE_HOSTS[@]}"; do
+    echo "----- $host: pvecm status"
+    on "$host" pvecm status 2>&1 || true
+    echo "----- $host: GET /cluster/status with the token"
+    curl -sk --max-time 10 \
+      -H "Authorization: PVEAPIToken=$PROXMOX_USER!$PROXMOX_TOKEN_ID=$PROXMOX_TOKEN_SECRET" \
+      "https://${ADDRESS[$host]}:8006/api2/json/cluster/status" || true
+    echo
+  done
+}
+
 case "${1:-}" in
   up) up ;;
   inventory) mkdir -p "$WORK" && write_inventory ;;
   playbook) [[ $# -ge 3 ]] || die "Usage: $0 playbook LOG PLAYBOOK [ARGS...]"; shift; playbook "$@" ;;
   assert-idempotent) [[ $# -eq 2 ]] || die "Usage: $0 assert-idempotent LOG"; assert_idempotent "$2" ;;
-  logs) show_logs ;;
+  logs) show_logs; show_cluster ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
