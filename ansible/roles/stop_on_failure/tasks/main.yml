@@ -1,0 +1,12 @@
+---
+# ansible_play_hosts_all ignores --limit and serial batches, and
+# ansible_play_hosts is the same list without the hosts that failed or were
+# unreachable in an earlier play. They differ only after such a failure.
+- name: Fail when an earlier play failed a host
+  ansible.builtin.assert:
+    that: ansible_play_hosts | length == ansible_play_hosts_all | length
+    fail_msg: >-
+      An earlier play failed on
+      {{ ansible_play_hosts_all | difference(ansible_play_hosts) | join(', ') }},
+      so the run stops here. Fix the failure and run site.yml again.
+    quiet: true

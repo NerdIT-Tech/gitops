@@ -7,7 +7,9 @@ The guards fail when:
 
 - a role under roles/ has no meta/argument_specs.yml;
 - a collection in requirements.yml has no exact version;
-- a play in site.yml doesn't set any_errors_fatal: true.
+- a play in site.yml doesn't set any_errors_fatal: true;
+- a play in site.yml after the first doesn't start with the stop_on_failure
+  role, tagged always.
 
 Each broken rule prints one line to stderr, and the exit code is 1.
 """
@@ -62,12 +64,35 @@ def site_plays_without_any_errors_fatal(root: pathlib.Path) -> list[str]:
     ]
 
 
+STOP_ROLE = "stop_on_failure"
+
+
+def site_plays_without_the_stop_guard(root: pathlib.Path) -> list[str]:
+    """any_errors_fatal alone doesn't stop later plays when a host is
+    unreachable in a later serial batch, so each later play starts with the
+    guard. It must be tagged always, so --tags and --skip-tags keep it."""
+    plays = [play for play in load_yaml(root / "site.yml") or [] if "roles" in play]
+    errors = []
+    for play in plays[1:]:
+        roles = play.get("roles") or []
+        first = roles[0] if roles else {}
+        if not isinstance(first, dict):
+            first = {"role": first}
+        name = play.get("name")
+        if first.get("role") != STOP_ROLE:
+            errors.append(f"site.yml: play {name!r} doesn't start with the {STOP_ROLE} role")
+        elif "always" not in (first.get("tags") or []):
+            errors.append(f"site.yml: play {name!r} lists {STOP_ROLE} without tags: [always]")
+    return errors
+
+
 def main(argv: list[str]) -> int:
     root = pathlib.Path(argv[1] if len(argv) > 1 else "ansible")
     errors = (
         missing_argument_specs(root)
         + unpinned_collections(root)
         + site_plays_without_any_errors_fatal(root)
+        + site_plays_without_the_stop_guard(root)
     )
     for error in errors:
         print(error, file=sys.stderr)

@@ -28,6 +28,8 @@ GOOD_SITE = """\
   hosts: nodes
   any_errors_fatal: true
   roles:
+    - role: stop_on_failure
+      tags: [always]
     - role: beta
 """
 
@@ -43,7 +45,7 @@ class GuardTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._tmp.name)
-        for role in ("alpha", "beta"):
+        for role in ("alpha", "beta", "stop_on_failure"):
             self.write(f"roles/{role}/meta/argument_specs.yml", "---\nargument_specs: {}\n")
         self.write("requirements.yml", GOOD_REQUIREMENTS)
         self.write("site.yml", GOOD_SITE)
@@ -101,8 +103,7 @@ class GuardTests(unittest.TestCase):
                 self.assert_fails_with("community.proxmox", "version")
 
     def test_a_site_play_without_any_errors_fatal_fails(self):
-        second_play = "  any_errors_fatal: true\n  roles:\n    - role: beta"
-        self.write("site.yml", GOOD_SITE.replace(second_play, "  roles:\n    - role: beta"))
+        self.write("site.yml", GOOD_SITE.replace("  any_errors_fatal: true\n  roles:\n    - role: stop", "  roles:\n    - role: stop"))
         self.assert_fails_with("Second", "any_errors_fatal")
 
     def test_a_site_play_with_any_errors_fatal_false_fails(self):
@@ -113,3 +114,22 @@ class GuardTests(unittest.TestCase):
     def test_a_collection_given_as_a_bare_name_fails(self):
         self.write("requirements.yml", "---\ncollections:\n  - community.proxmox\n")
         self.assert_fails_with("community.proxmox", "version")
+
+
+    def test_a_later_site_play_without_the_stop_guard_fails(self):
+        self.write("site.yml", GOOD_SITE.replace("    - role: stop_on_failure\n      tags: [always]\n", ""))
+        self.assert_fails_with("Second", "stop_on_failure")
+
+    def test_a_stop_guard_that_is_not_first_fails(self):
+        self.write(
+            "site.yml",
+            GOOD_SITE.replace(
+                "    - role: stop_on_failure\n      tags: [always]\n    - role: beta\n",
+                "    - role: beta\n    - role: stop_on_failure\n      tags: [always]\n",
+            ),
+        )
+        self.assert_fails_with("Second", "stop_on_failure")
+
+    def test_a_stop_guard_without_the_always_tag_fails(self):
+        self.write("site.yml", GOOD_SITE.replace("tags: [always]", "tags: [stop]"))
+        self.assert_fails_with("Second", "always")

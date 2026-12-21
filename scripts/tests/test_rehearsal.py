@@ -243,6 +243,42 @@ class InterruptedRunCheck(unittest.TestCase):
 
     INTERRUPTED = BEFORE_JOIN + PVE01_JOIN_BATCH + PVE02_JOIN_BATCH + PVE02_UNREACHABLE
 
+    # What site.yml prints after Join once stop_on_failure ends the run: the
+    # ZFS play gathers facts, the guard fails pve01, and the later plays
+    # print their headers with no host left.
+    STOPPED_BY_THE_GUARD = """fatal: [pve02]: UNREACHABLE! =>
+    changed: false
+    unreachable: true
+
+PLAY [ZFS] *********************************************************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [pve01]
+
+TASK [stop_on_failure : Validating arguments against arg spec 'main' - Stop the run when an earlier play failed a host] ***
+ok: [pve01]
+
+TASK [stop_on_failure : Fail when an earlier play failed a host] ***************
+[ERROR]: Task failed: Action failed: An earlier play failed on pve02, so the run stops here.
+fatal: [pve01]: FAILED! =>
+    assertion: ansible_play_hosts | length == ansible_play_hosts_all | length
+    changed: false
+
+NO MORE HOSTS LEFT *************************************************************
+
+PLAY [QDevice] *****************************************************************
+
+TASK [stop_on_failure : Fail when an earlier play failed a host] ***************
+fatal: [qdevice01]: FAILED! =>
+    changed: false
+
+PLAY [Firewall] ****************************************************************
+
+PLAY [Firewall] ****************************************************************
+
+PLAY RECAP *********************************************************************
+""" + recap_line("pve01", ok=61, changed=30, failed=1) + recap_line("pve02", ok=40, changed=20, unreachable=1) + "\n"
+
     def check(self, text: str, status: int) -> subprocess.CompletedProcess[str]:
         with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as log:
             log.write(text)
@@ -252,6 +288,22 @@ class InterruptedRunCheck(unittest.TestCase):
     def test_passes_when_the_run_stops_at_join_with_pve02_unreachable(self) -> None:
         result = self.check(self.INTERRUPTED, 4)
         self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_passes_when_stop_on_failure_ends_the_run_after_join(self) -> None:
+        text = BEFORE_JOIN + PVE01_JOIN_BATCH + PVE02_JOIN_BATCH + self.STOPPED_BY_THE_GUARD
+        result = self.check(text, 2)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_fails_when_a_task_after_the_guard_runs_on_pve01(self) -> None:
+        leak = """
+TASK [zfs : Create the pool] ***************************************************
+changed: [pve01]
+
+NO MORE HOSTS LEFT"""
+        text = BEFORE_JOIN + PVE01_JOIN_BATCH + PVE02_JOIN_BATCH + self.STOPPED_BY_THE_GUARD
+        result = self.check(text.replace("\nNO MORE HOSTS LEFT", leak, 1), 2)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("zfs : Create the pool", result.stdout)
 
     def test_fails_when_the_run_does_not_stop(self) -> None:
         result = self.check(self.INTERRUPTED, 0)
