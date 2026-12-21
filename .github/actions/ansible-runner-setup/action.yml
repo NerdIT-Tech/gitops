@@ -7,7 +7,7 @@ description: Install the pinned Ansible, trust the Node host keys, and load the 
 
 inputs:
   ssh-private-key:
-    description: The CI SSH key, from the environment secret CI_SSH_PRIVATE_KEY.
+    description: The CI SSH key, from the environment secret SSH_PRIVATE_KEY.
     required: true
   known-hosts:
     description: The known_hosts lines of the Nodes, from the repository variable NODES_KNOWN_HOSTS.
@@ -53,7 +53,7 @@ runs:
         SSH_PRIVATE_KEY: ${{ inputs.ssh-private-key }}
       run: |
         if [[ -z "$SSH_PRIVATE_KEY" ]]; then
-          echo "::error::The environment has no CI_SSH_PRIVATE_KEY secret."
+          echo "::error::The environment has no SSH_PRIVATE_KEY secret."
           exit 1
         fi
         eval "$(ssh-agent -s -a "$RUNNER_TEMP/ssh-agent.sock")" > /dev/null
