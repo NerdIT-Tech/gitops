@@ -1,0 +1,17 @@
+---
+# Role test for runner: a partial scenario. It covers the packages, the IPv6
+# setting, the runner user, the cron rule, the pinned download, the files, and
+# the service being installed and enabled. It leaves out the job loop: the
+# service needs a real GitHub App to register, so the test never treats the
+# service as running. The stand-in App key isn't a key, so the job script
+# fails before it reaches GitHub. The driver, platform, and test sequence come
+# from .config/molecule/config.yml.
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        runner_org: role-test-org
+        runner_app_client_id: Iv1.roletest
+        runner_app_private_key: "Role test stand-in. It is not a PRIVATE KEY.\n"
+        runner_group: role-test

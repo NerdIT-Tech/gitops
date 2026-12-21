@@ -1,0 +1,29 @@
+---
+- name: Verify the upgraded container
+  hosts: instance
+  gather_facts: false
+  tasks:
+    - name: Simulate another dist-upgrade
+      ansible.builtin.apt:
+        upgrade: dist
+      check_mode: true
+      register: upgrade_pending
+
+    - name: Assert that no update is pending
+      ansible.builtin.assert:
+        that: upgrade_pending is not changed
+
+- name: Verify the container that kept the default
+  hosts: noop
+  gather_facts: false
+  tasks:
+    # The image has no package index, so any apt run by the role leaves one.
+    - name: Find package index files
+      ansible.builtin.find:
+        paths: /var/lib/apt/lists
+        patterns: "*_Packages*"
+      register: upgrade_lists
+
+    - name: Assert that the role didn't run apt
+      ansible.builtin.assert:
+        that: upgrade_lists.matched == 0

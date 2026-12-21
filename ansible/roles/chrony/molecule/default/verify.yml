@@ -1,0 +1,24 @@
+---
+# Ask chronyd for its sources, so the test sees the configuration the daemon
+# loaded, not only the file the role wrote. It doesn't check that the clock
+# syncs, because the server never answers.
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the time sources
+      ansible.builtin.command: chronyc -n sources
+      register: chrony_sources
+      changed_when: false
+
+    - name: Read the service states
+      ansible.builtin.service_facts:
+
+    - name: Assert that the local server is the only time source
+      vars:
+        chrony_source_lines: "{{ chrony_sources.stdout_lines | select('match', '\\^') | list }}"
+      ansible.builtin.assert:
+        that:
+          - chrony_source_lines | length == 1
+          - chrony_source_lines[0] is search('192\\.0\\.2\\.123')
+          - ansible_facts['services']['chrony.service']['status'] == 'enabled'

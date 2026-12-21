@@ -1,0 +1,19 @@
+---
+# Plant a stand-in for the running kernel, so the role's kernel check finds
+# one. This file is the only stub in the scenario.
+- name: Prepare
+  hosts: instance
+  gather_facts: false
+  tasks:
+    - name: Read the running kernel
+      ansible.builtin.command: uname -r
+      register: upgrade_kernel
+      changed_when: false
+
+    - name: Plant an empty kernel image for the running kernel
+      ansible.builtin.copy:
+        content: ""
+        dest: /boot/vmlinuz-{{ upgrade_kernel.stdout }}
+        owner: root
+        group: root
+        mode: "0644"

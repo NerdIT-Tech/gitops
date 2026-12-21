@@ -1,0 +1,17 @@
+---
+# Each host kind gets its own package and not the other one.
+- name: Verify
+  hosts: all
+  gather_facts: false
+  vars:
+    qdevice_expected: "{{ 'corosync-qnetd' if 'qdevice' in group_names else 'corosync-qdevice' }}"
+    qdevice_unexpected: "{{ 'corosync-qdevice' if 'qdevice' in group_names else 'corosync-qnetd' }}"
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Assert that the host has its QDevice package and not the other one
+      ansible.builtin.assert:
+        that:
+          - qdevice_expected in ansible_facts['packages']
+          - qdevice_unexpected not in ansible_facts['packages']

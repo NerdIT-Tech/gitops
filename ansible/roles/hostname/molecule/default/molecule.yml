@@ -1,0 +1,31 @@
+---
+# Role test for hostname: a partial scenario. It covers the input check and the
+# /etc/hostname and /etc/hosts edits on a Node whose name already matches the
+# inventory. It leaves out:
+# - The rename and the move of Guest configurations under /etc/pve/nodes. In a
+#   container /etc/pve is a plain folder, which accepts moves that pmxcfs
+#   refuses, so a pass would say nothing about a Node.
+# - The reboot warning, which only a rename prints.
+#
+# Podman normally bind-mounts /etc/hosts and /etc/hostname, and Ansible can't
+# replace a bind mount (EBUSY). --no-hosts and --no-hostname make them plain
+# files, as on a Node. This list replaces the platform in the base config.
+platforms:
+  - name: instance
+    image: localhost/role-test:trixie
+    pre_build_image: true
+    command: /sbin/init
+    systemd: always
+    hostname: instance
+    extra_opts:
+      - --no-hosts
+      - --no-hostname
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        hostname_name: instance
+        # A documentation address (RFC 5737) and domain (RFC 2606).
+        hostname_address: 192.0.2.21
+        hostname_domain: lab.example

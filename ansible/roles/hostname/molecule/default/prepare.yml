@@ -1,0 +1,29 @@
+---
+# Make the container look like a fresh Node: the Debian installer writes the
+# name to /etc/hostname and maps it to 127.0.1.1 in /etc/hosts.
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Write the host name file
+      ansible.builtin.copy:
+        content: "instance\n"
+        dest: /etc/hostname
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Write the hosts file as the Debian installer does
+      ansible.builtin.copy:
+        content: |
+          127.0.0.1  localhost
+          127.0.1.1  instance.lab.example  instance
+
+          # The following lines are desirable for IPv6 capable hosts
+          ::1     localhost ip6-localhost ip6-loopback
+          ff02::1 ip6-allnodes
+          ff02::2 ip6-allrouters
+        dest: /etc/hosts
+        owner: root
+        group: root
+        mode: "0644"
