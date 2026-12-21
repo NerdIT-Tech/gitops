@@ -34,11 +34,13 @@
     - role: ssh
       tags: [ssh]
       ssh_authorized_keys: "{{ ssh_public_keys }}"
+    # Before any role that installs a package: a freshly installed Node has
+    # no package index until repos refreshes it.
+    - role: repos
+      tags: [repos]
     - role: fail2ban
       tags: [fail2ban]
       fail2ban_ignore_networks: ["{{ management_network }}"]
-    - role: repos
-      tags: [repos]
     - role: upgrade
       tags: [upgrade]
     - role: chrony
