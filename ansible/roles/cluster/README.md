@@ -18,6 +18,13 @@ A Node is in a Cluster when `/etc/pve/corosync.conf` exists.
   QDevice, then joins with `proxmox_cluster` (`master_ip` is the seed address,
   with the seed's certificate fingerprint).
 
+`proxmox_cluster` returns as soon as the API accepts a create or join, while
+the Proxmox task still runs. After each one, the role reads the Cluster status
+until the Cluster is quorate and the Node is a member, for up to
+`cluster_wait_retries` times `cluster_wait_delay` seconds (5 minutes by
+default). A Rehearsal found this race: without the wait, the next Node found the
+seed with no Cluster yet.
+
 The Join play is `serial: 1` and lists the seed Node first in the inventory, so
 the Cluster exists before another Node joins. A joining Node fails, with a clear
 message, when the seed Node has no Cluster.

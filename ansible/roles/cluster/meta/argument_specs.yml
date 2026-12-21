@@ -27,3 +27,11 @@ argument_specs:
         description: Path of the corosync configuration that exists once the Node is in a Cluster.
         type: str
         default: /etc/pve/corosync.conf
+      cluster_wait_retries:
+        description: How many times to read the Cluster status while a create or join finishes.
+        type: int
+        default: 60
+      cluster_wait_delay:
+        description: Seconds between those reads.
+        type: int
+        default: 5

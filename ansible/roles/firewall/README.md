@@ -11,6 +11,11 @@ Writes the Proxmox firewall files. It turns the firewall on only when asked.
 3. On every Node, replaces its own `<node>.fw`.
 4. Runs `pve-firewall compile`, which fails on a rule it cannot parse.
 
+The Proxmox cluster file system refuses the `chmod` and the rename that
+`template` and `copy` use, even with `unsafe_writes`. The role renders each
+file, compares it with a `copy` task that always runs in check mode, and writes
+only a file that differs, in place, with `cat`.
+
 The cluster file sets `policy_in: DROP`, `policy_out: ACCEPT` and
 `policy_forward: ACCEPT`, and allows:
 
@@ -34,7 +39,6 @@ network. Follow the first-run checklist in `docs/first-run.md` first.
 
 ## Unverified on PVE 9
 
-- That `unsafe_writes` is safe on the Proxmox cluster file system.
 - That the QDevice port is TCP 5403.
 - That `policy_forward` is accepted in `cluster.fw` on your PVE 9 build.
 
