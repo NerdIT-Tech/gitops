@@ -13,6 +13,15 @@
 #                                        its output to LOG.
 #   rehearsal.sh assert-idempotent LOG   Fail unless every host in the last
 #                                        PLAY RECAP of LOG reports changed=0.
+#   rehearsal.sh interrupt LOG PID       Wait until pve01's Join batch ends in
+#                                        LOG, then take pve02's link down. Fail
+#                                        without a cut if the run (PID) ends
+#                                        first.
+#   rehearsal.sh assert-interrupted LOG STATUS
+#                                        Fail unless the run that wrote LOG and
+#                                        exited with STATUS stopped at Join with
+#                                        pve02 unreachable.
+#   rehearsal.sh link HOST up|down       Bring a host's tap interface up or down.
 #   rehearsal.sh logs                    Print the tail of every console log.
 #
 # Environment:
@@ -447,6 +456,86 @@ assert_idempotent() {
   echo "Every host reports changed=0."
 }
 
+# --- the interrupted Rehearsal ----------------------------------------------
+
+# The plays of site.yml after Join. The interrupted run must reach none of them.
+LATER_PLAYS=(ZFS QDevice Firewall)
+
+# join_state LOG: where the run in LOG stands. Prints "ended" once pve01's Join
+# batch is over (the next play header, which for serial: 1 is Join again for
+# pve02), "finished" if the run ends first, and "running" otherwise.
+join_state() {
+  awk '
+    /^PLAY \[/ { if (seen) { print "ended"; exit } join = ($0 ~ /^PLAY \[Join\]/) ; next }
+    /^PLAY RECAP/ { print "finished"; exit }
+    join && /: \[pve01[] ]/ { seen = 1 }
+  ' "$1" 2> /dev/null | grep . || echo running
+}
+
+# The link of a nested host on the bridge. Down, the host is cut off as if its
+# cable were pulled; its VM and every task keep running.
+link() {
+  local host=$1 state=$2
+  [[ $state == up || $state == down ]] || die "Usage: $0 link HOST up|down"
+  sudo ip link set "tap-$host" "$state"
+  log "tap-$host is $state"
+}
+
+interrupt() {
+  local logfile=$1 pid=$2 state
+  while :; do
+    state=$(join_state "$logfile")
+    case $state in
+      ended)
+        link pve02 down
+        return 0
+        ;;
+      finished)
+        echo "::error::The run ended before pve01's Join batch did, so pve02 was never cut off."
+        return 1
+        ;;
+    esac
+    if ! kill -0 "$pid" 2> /dev/null; then
+      # One last look: the run may have written the end just before it exited.
+      [[ $(join_state "$logfile") == ended ]] && { link pve02 down; return 0; }
+      echo "::error::The run stopped before pve01's Join batch ended, so pve02 was never cut off."
+      return 1
+    fi
+    sleep 0.2
+  done
+}
+
+# The first run must stop: any_errors_fatal ends it when pve02 drops out of
+# Join, so it exits non-zero, its recap shows pve02 unreachable, and no play
+# after Join starts on pve01 or anywhere else.
+assert_interrupted() {
+  local logfile=$1 status=$2 recap play last errors=()
+  if [[ $status == 0 ]]; then
+    errors+=("The run exited 0, so it did not stop when pve02 dropped out.")
+  fi
+  for play in "${LATER_PLAYS[@]}"; do
+    if grep -q "^PLAY \[$play\]" "$logfile"; then
+      errors+=("The $play play ran after Join, so the run did not stop at Join.")
+    fi
+  done
+  last=$(sed -n 's/^PLAY \[\(.*\)\] .*/\1/p' "$logfile" | tail -n 1)
+  if [[ $last != Join && ! " ${LATER_PLAYS[*]} " =~ " $last " ]]; then
+    errors+=("The run stopped in the ${last:-first} play, before pve02's Join batch.")
+  fi
+  recap=$(awk '/^PLAY RECAP/ { buf = ""; on = 1; next } on && NF == 0 { on = 0 } on { buf = buf $0 "\n" } END { printf "%s", buf }' "$logfile")
+  if [[ -z $recap ]]; then
+    errors+=("No PLAY RECAP in $logfile: the run did not finish.")
+  elif ! awk '$1 == "pve02" { for (i = 1; i <= NF; i++) if ($i ~ /^unreachable=[1-9]/) found = 1 } END { exit !found }' <<< "$recap"; then
+    errors+=("The recap does not show pve02 as unreachable.")
+  fi
+  if ((${#errors[@]})); then
+    printf '%s\n' "${errors[@]}"
+    printf '::error::%s\n' "${errors[@]}"
+    return 1
+  fi
+  echo "The run stopped at Join with pve02 unreachable (exit $status), and no later play ran."
+}
+
 show_logs() {
   local f
   for f in "$WORK"/*-install.log "$WORK"/*-console.log; do
@@ -480,6 +569,9 @@ case "${1:-}" in
   inventory) mkdir -p "$WORK" && write_inventory ;;
   playbook) [[ $# -ge 3 ]] || die "Usage: $0 playbook LOG PLAYBOOK [ARGS...]"; shift; playbook "$@" ;;
   assert-idempotent) [[ $# -eq 2 ]] || die "Usage: $0 assert-idempotent LOG"; assert_idempotent "$2" ;;
+  interrupt) [[ $# -eq 3 ]] || die "Usage: $0 interrupt LOG PID"; interrupt "$2" "$3" ;;
+  assert-interrupted) [[ $# -eq 3 ]] || die "Usage: $0 assert-interrupted LOG STATUS"; assert_interrupted "$2" "$3" ;;
+  link) [[ $# -eq 3 ]] || die "Usage: $0 link HOST up|down"; link "$2" "$3" ;;
   logs) show_logs; show_cluster ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

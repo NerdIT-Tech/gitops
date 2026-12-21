@@ -122,6 +122,95 @@ jobs:
         if: failure()
         run: scripts/rehearsal/rehearsal.sh logs
 
+  # The interrupted Rehearsal (issue #61): pve02 drops off the network once
+  # pve01 has joined, the run must stop there, and a later full run must finish
+  # the Cluster. Weekly and on dispatch only, beside the clean Rehearsal; the
+  # rehearsal summary does not wait for it.
+  interrupted:
+    name: Interrupted Rehearsal
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: ${{ github.workflow }}-interrupted
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+
+      - name: Install Ansible and the collections
+        run: |
+          uv sync --locked
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/ansible-galaxy collection install -r ansible/requirements.yml
+
+      # Restore only: the clean Rehearsal saves the images.
+      - name: Restore the base images
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/rehearsal
+          key: rehearsal-images-${{ hashFiles('scripts/rehearsal/versions.env') }}
+
+      - name: Build the nested hosts and the QDevice
+        run: scripts/rehearsal/rehearsal.sh up
+
+      # The cut never stops a QEMU process or a task: pve02 keeps running,
+      # cut off from the bridge. Server keepalives make an SSH session that is
+      # open at the cut fail in 15 seconds instead of waiting for TCP to give
+      # up, so Ansible reports pve02 unreachable.
+      - name: Apply site.yml and cut pve02 off when pve01's Join batch ends
+        env:
+          ANSIBLE_SSH_ARGS: -C -o ControlMaster=auto -o ControlPersist=60s -o ServerAliveInterval=5 -o ServerAliveCountMax=3
+        run: |
+          log="$RUNNER_TEMP/rehearsal-logs/interrupted.log"
+          mkdir -p "$(dirname "$log")"
+          scripts/rehearsal/rehearsal.sh playbook "$log" ansible/site.yml &
+          run=$!
+          cut=0
+          scripts/rehearsal/rehearsal.sh interrupt "$log" "$run" || cut=$?
+          status=0
+          wait "$run" || status=$?
+          echo "The first run exited $status."
+          if ((cut != 0)); then exit 1; fi
+          scripts/rehearsal/rehearsal.sh assert-interrupted "$log" "$status"
+
+      - name: Bring pve02 back
+        run: scripts/rehearsal/rehearsal.sh link pve02 up
+
+      - name: Apply site.yml again, which must finish the Cluster
+        run: scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/recover.log" ansible/site.yml
+
+      - name: Rerun site.yml, which must report changed=0
+        run: |
+          scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/rerun.log" ansible/site.yml
+          scripts/rehearsal/rehearsal.sh assert-idempotent "$RUNNER_TEMP/rehearsal-logs/rerun.log"
+
+      - name: Verify with cluster-check.yml
+        run: scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/verify.log" ansible/cluster-check.yml
+
+      - name: Show the console logs
+        if: failure()
+        run: scripts/rehearsal/rehearsal.sh logs
+
   # The required check. It always reports, so a skipped Rehearsal still turns
   # green, and a failed or cancelled one turns it red.
   rehearsal:
