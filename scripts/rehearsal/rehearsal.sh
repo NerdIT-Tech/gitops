@@ -363,7 +363,7 @@ wait_for_pve() {
 # other host gets the seed's /etc/pve when it joins.
 make_token() {
   on pve01 pveum role add RehearsalAnsible \
-    -privs Sys.Audit,Sys.Modify,Datastore.Allocate,VM.Audit,VM.GuestAgent.Audit
+    -privs Sys.Audit,Sys.Modify,Datastore.Allocate,Datastore.Audit,VM.Audit,VM.GuestAgent.Audit
   on pve01 pveum user add iac@pve
   on pve01 pveum acl modify / -user iac@pve -role RehearsalAnsible
   TOKEN_SECRET=$(on pve01 pveum user token add iac@pve ansible --privsep 1 --output-format json \
