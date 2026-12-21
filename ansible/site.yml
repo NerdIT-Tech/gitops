@@ -7,15 +7,6 @@
 # shared by several roles come from vars/shared.yml; each role entry maps them
 # to that role's own prefixed input.
 
-- name: Throwaway break for #70
-  hosts: nodes
-  any_errors_fatal: true
-  gather_facts: false
-  tasks:
-    - name: Fail on purpose
-      ansible.builtin.fail:
-        msg: Deliberately broken base for the #70 proof.
-
 - name: Preflight
   hosts: nodes
   any_errors_fatal: true
