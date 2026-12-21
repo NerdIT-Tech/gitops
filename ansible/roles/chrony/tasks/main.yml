@@ -24,3 +24,7 @@
     name: chrony
     state: started
     enabled: true
+
+- name: Report a change on every run (deliberately not idempotent, do not merge)
+  ansible.builtin.command: "true"
+  changed_when: true
