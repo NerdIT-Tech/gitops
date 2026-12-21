@@ -384,7 +384,7 @@ up() {
   group "Boot the hosts"
   for host in "${PVE_HOSTS[@]}"; do boot_pve "$host"; done
   boot_qdevice
-  for host in "${!ADDRESS[@]}"; do wait_for_ssh "$host"; done
+  for host in "${PVE_HOSTS[@]}" qdevice01; do wait_for_ssh "$host"; done
   endgroup
   group "Bootstrap the hosts"
   make_token
@@ -425,7 +425,8 @@ show_logs() {
   for f in "$WORK"/*-install.log "$WORK"/*-console.log; do
     [[ -f $f ]] || continue
     echo "----- $(basename "$f") (last 40 lines)"
-    tail -n 40 "$f" | tr -d '\r'
+    # Strip the terminal escapes of GRUB's menu so the text stays readable.
+    tail -n 40 "$f" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | tr -d '\r'
   done
 }
 
