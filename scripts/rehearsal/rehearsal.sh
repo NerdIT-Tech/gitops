@@ -367,14 +367,17 @@ make_token() {
 
 # The QDevice Bootstrap: root on each nested host may log in to the QDevice
 # host, and knows its host key (docs/runbook-cluster.md, section 4). The key
-# goes to the global known_hosts, which a Join leaves alone.
+# goes to a file of its own: /etc/ssh/ssh_known_hosts links into /etc/pve,
+# which creating the Cluster rewrites.
 trust_qdevice() {
   local host qkey
   qkey=$(on qdevice01 cat /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $1, $2}')
   for host in "${PVE_HOSTS[@]}"; do
     on "$host" 'until ls /root/.ssh/id_*.pub > /dev/null 2>&1; do sleep 2; done; cat /root/.ssh/id_*.pub' \
       | on qdevice01 'cat >> /root/.ssh/authorized_keys'
-    on "$host" "echo '${ADDRESS[qdevice01]} $qkey' >> /etc/ssh/ssh_known_hosts"
+    on "$host" "echo '${ADDRESS[qdevice01]} $qkey' > /etc/ssh/rehearsal_known_hosts &&
+      printf 'Host %s\\n  UserKnownHostsFile /etc/ssh/rehearsal_known_hosts\\n' '${ADDRESS[qdevice01]}' \\
+        > /etc/ssh/ssh_config.d/rehearsal-qdevice.conf"
   done
 }
 
