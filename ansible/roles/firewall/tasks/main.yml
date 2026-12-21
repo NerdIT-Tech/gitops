@@ -8,26 +8,43 @@
       firewall_management_network and firewall_node_addresses must not be empty.
     quiet: true
 
-# unsafe_writes: the Proxmox cluster file system rejects the temporary file and
-# rename that a normal template write uses.
-- name: Write the cluster-wide firewall file
-  ansible.builtin.template:
-    src: cluster.fw.j2
-    dest: "{{ firewall_dir }}/cluster.fw"
-    owner: root
-    group: www-data
-    mode: "0640"
-    unsafe_writes: true
-  when: firewall_write_cluster_file | bool
+- name: Render the firewall files
+  ansible.builtin.set_fact:
+    __firewall_files: >-
+      {{ ([{'path': firewall_dir ~ '/cluster.fw',
+            'content': lookup('ansible.builtin.template', 'cluster.fw.j2')}]
+          if firewall_write_cluster_file | bool else [])
+         + [{'path': firewall_dir ~ '/' ~ (inventory_hostname_short | lower) ~ '.fw',
+             'content': lookup('ansible.builtin.template', 'host.fw.j2')}] }}
 
-- name: Write the Node firewall file
-  ansible.builtin.template:
-    src: host.fw.j2
-    dest: "{{ firewall_dir }}/{{ inventory_hostname_short | lower }}.fw"
+# Always a preview: it reports a change and shows the diff, in check mode and
+# in a real run, without writing.
+- name: Compare the firewall files with the rendered ones
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "{{ item.path }}"
     owner: root
     group: www-data
     mode: "0640"
-    unsafe_writes: true
+  check_mode: true
+  loop: "{{ __firewall_files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: __firewall_preview
+
+# The Proxmox cluster file system refuses the chmod and the rename that copy
+# and template use, even with unsafe_writes (a Rehearsal showed it). Write the
+# file in place instead; the file system sets root:www-data 0640 itself.
+- name: Write each firewall file that differs
+  ansible.builtin.command:
+    argv: [sh, -c, 'cat > "$1"', sh, "{{ item.item.path }}"]
+    stdin: "{{ item.item.content }}"
+    stdin_add_newline: false
+  loop: "{{ __firewall_preview.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  when: item is changed and not ansible_check_mode
+  changed_when: true
 
 # Read-only: it compiles the rules and prints them, and changes nothing.
 - name: Compile the firewall rules
