@@ -1,0 +1,11 @@
+---
+# Make the container look like the Runner's Debian 13 Guest, which ships
+# procps: the sysctl command and /etc/sysctl.d.
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Install procps
+      ansible.builtin.apt:
+        name: procps
+        update_cache: true

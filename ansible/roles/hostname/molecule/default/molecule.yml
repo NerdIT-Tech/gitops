@@ -7,9 +7,13 @@
 #   refuses, so a pass would say nothing about a Node.
 # - The reboot warning, which only a rename prints.
 #
-# Podman normally bind-mounts /etc/hosts and /etc/hostname, and Ansible can't
-# replace a bind mount (EBUSY). --no-hosts and --no-hostname make them plain
-# files, as on a Node. This list replaces the platform in the base config.
+# - The atomic replace of /etc/hostname. Podman bind-mounts that file, and
+#   Ansible can't rename over a bind mount (EBUSY). Podman 4.9 on the hosted
+#   runner has no --no-hostname, so converge.yml lets the copy module write
+#   the file in place instead.
+#
+# --no-hosts makes /etc/hosts a plain file, as on a Node. This list replaces
+# the platform in the base config.
 platforms:
   - name: instance
     image: localhost/role-test:trixie
@@ -19,7 +23,6 @@ platforms:
     hostname: instance
     extra_opts:
       - --no-hosts
-      - --no-hostname
 provisioner:
   name: ansible
   inventory:
