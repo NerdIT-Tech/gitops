@@ -1,3 +1,6 @@
 ---
 cluster_seed_group: seed
 cluster_corosync_conf: /etc/pve/corosync.conf
+# How long to wait for a create or join to finish: retries times delay seconds.
+cluster_wait_retries: 60
+cluster_wait_delay: 5

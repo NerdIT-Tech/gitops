@@ -89,6 +89,26 @@
         link0: "{{ ansible_host }}"
       delegate_to: localhost
       become: false
+      register: cluster_create
+
+    # proxmox_cluster returns once the API accepts the request, before the
+    # create task ends. Wait, so the next Node never finds the seed half-made.
+    - name: Wait until the seed Node reports the new Cluster as quorate
+      community.proxmox.proxmox_cluster_status_info:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ cluster_root_password }}"
+        validate_certs: false
+      delegate_to: localhost
+      become: false
+      register: cluster_created_status
+      check_mode: false
+      until: >-
+        (cluster_created_status.cluster_status | default([]) | cluster_state).name == cluster_name
+        and (cluster_created_status.cluster_status | default([]) | cluster_state).quorate
+      retries: "{{ cluster_wait_retries }}"
+      delay: "{{ cluster_wait_delay }}"
+      when: cluster_create is changed and not ansible_check_mode
 
 - name: Join the Cluster from a Node that is not the seed
   when: not cluster_is_seed and not cluster_conf.stat.exists
@@ -197,4 +217,24 @@
         link0: "{{ ansible_host }}"
       delegate_to: localhost
       become: false
+      register: cluster_join
       when: cluster_seed_conf.stat.exists
+
+    # As with the create, the join task runs on after the module returns.
+    - name: Wait until the Node is a member of the quorate Cluster
+      community.proxmox.proxmox_cluster_status_info:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ cluster_root_password }}"
+        validate_certs: false
+      delegate_to: localhost
+      become: false
+      register: cluster_joined_status
+      check_mode: false
+      until: >-
+        (cluster_joined_status.cluster_status | default([]) | cluster_state).quorate
+        and (inventory_hostname_short | lower) in
+        ((cluster_joined_status.cluster_status | default([]) | cluster_state).members | map(attribute='name') | list)
+      retries: "{{ cluster_wait_retries }}"
+      delay: "{{ cluster_wait_delay }}"
+      when: cluster_join is changed and not ansible_check_mode
