@@ -135,6 +135,7 @@ class RehearsalWorkflow(unittest.TestCase):
         timeouts = {name: job["timeout-minutes"] for name, job in self.jobs.items()}
         self.assertEqual(timeouts["changes"], 5)
         self.assertEqual(timeouts["clean"], 60)
+        self.assertEqual(timeouts["main-first"], 90)
         self.assertEqual(timeouts["rehearsal"], 5)
 
     def test_summary_always_reports_on_pull_requests(self) -> None:
@@ -143,7 +144,56 @@ class RehearsalWorkflow(unittest.TestCase):
         self.assertIn("always()", summary["if"])
         self.assertIn("github.event_name == 'pull_request'", summary["if"])
         self.assertIn("clean", summary["needs"])
+        self.assertIn("main-first", summary["needs"])
         self.assertIn("changes", summary["needs"])
+
+    def test_main_first_runs_on_pull_requests_only(self) -> None:
+        condition = self.jobs["main-first"]["if"]
+        self.assertIn("github.event_name == 'pull_request'", condition)
+        self.assertNotIn("!=", condition)
+        self.assertIn("needs.changes.outputs.rehearse == 'true'", condition)
+
+    def test_main_first_applies_main_then_the_pull_request(self) -> None:
+        names = [step["name"] for step in self.jobs["main-first"]["steps"]]
+        order = [
+            "Build the nested hosts and the QDevice",
+            "apply `main`",
+            "Apply the pull request's site.yml with every hand-only switch on",
+            "Rerun site.yml, which must report changed=0",
+            "Verify with cluster-check.yml",
+        ]
+        self.assertEqual([n for n in names if n in order], order)
+        rerun = self.step("main-first", "Rerun site.yml, which must report changed=0")
+        self.assertIn("assert-idempotent", rerun["run"])
+
+    def test_main_first_checks_out_only_the_base_configuration(self) -> None:
+        checkout = self.step("main-first", "Check out the base SHA's Configuration")
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.pull_request.base.sha }}")
+        self.assertEqual(
+            checkout["with"]["sparse-checkout"].split(),
+            ["/ansible/", "/pyproject.toml", "/uv.lock", "/.python-version"],
+        )
+
+    def test_only_apply_main_uses_the_base_checkout(self) -> None:
+        # A failure in main's Configuration then always shows in this step.
+        apply = self.step("main-first", "apply `main`")
+        self.assertIn('uv sync --locked --project "$BASE"', apply["run"])
+        self.assertIn("ANSIBLE_COLLECTIONS_PATH", apply["env"])
+        self.assertIn('REHEARSAL_ANSIBLE_DIR="$BASE/ansible"', apply["run"])
+        self.assertIn('"$BASE/ansible/site.yml"', apply["run"])
+        for step in self.jobs["main-first"]["steps"]:
+            if step["name"] != "apply `main`":
+                with self.subTest(step=step["name"]):
+                    self.assertNotIn("BASE", str(step))
+
+    def test_main_first_never_saves_the_image_cache(self) -> None:
+        # The clean Rehearsal saves it; two saves of one key would race.
+        for step in self.jobs["main-first"]["steps"]:
+            self.assertFalse(step.get("uses", "").startswith("actions/cache/save@"))
+            self.assertFalse(step.get("uses", "").startswith("actions/cache@"))
+
+    def step(self, job: str, name: str) -> dict:
+        return next(s for s in self.jobs[job]["steps"] if s["name"] == name)
 
     def test_no_secrets_no_environment_no_retries(self) -> None:
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
