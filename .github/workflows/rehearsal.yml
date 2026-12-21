@@ -128,7 +128,7 @@ jobs:
   # rehearsal summary does not wait for it.
   interrupted:
     name: Interrupted Rehearsal
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'  # TEMPORARY for the #71 throwaway PR
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     concurrency:
