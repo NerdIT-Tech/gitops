@@ -249,8 +249,11 @@ EOF
 # qemu_args HOST MEMORY CPUS: the machine every VM shares.
 qemu_args() {
   local host=$1
-  printf '%s\n' -name "$host" -machine q35,accel=kvm -cpu host -smp "$3" -m "$2" \
-    -nodefaults -no-user-config -display none \
+  # A VGA device and no nested virtualization, as proxbase boots Proxmox VE on
+  # hosted runners. Without them the installed kernels reset right after GRUB.
+  # The hosts run no Guests, so they need no VMX or SVM.
+  printf '%s\n' -name "$host" -machine q35,accel=kvm -cpu host,vmx=off,svm=off -smp "$3" -m "$2" \
+    -nodefaults -no-user-config -display none -device VGA \
     -netdev "tap,id=lan,ifname=tap-$host,script=no,downscript=no" \
     -device "virtio-net-pci,netdev=lan,mac=${MAC[$host]}" \
     -object rng-random,id=rng,filename=/dev/urandom -device virtio-rng-pci,rng=rng \
@@ -337,6 +340,10 @@ EOF
 wait_for_ssh() {
   local host=$1 deadline=$((SECONDS + BOOT_TIMEOUT))
   until on "$host" true 2> /dev/null; do
+    if (($(grep -o "Booting \`" "$WORK/$host-console.log" 2> /dev/null | wc -l) > 3)); then
+      show_logs
+      die "$host is in a boot loop: GRUB started its kernel more than 3 times."
+    fi
     ((SECONDS < deadline)) || { show_logs; die "$host did not answer SSH within $BOOT_TIMEOUT seconds."; }
     sleep 5
   done
