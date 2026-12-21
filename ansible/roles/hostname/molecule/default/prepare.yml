@@ -1,18 +1,11 @@
 ---
 # Make the container look like a fresh Node: the Debian installer writes the
-# name to /etc/hostname and maps it to 127.0.1.1 in /etc/hosts.
+# name to /etc/hostname and maps it to 127.0.1.1 in /etc/hosts. Podman already
+# writes the name to /etc/hostname, so only /etc/hosts needs work.
 - name: Prepare
   hosts: all
   gather_facts: false
   tasks:
-    - name: Write the host name file
-      ansible.builtin.copy:
-        content: "instance\n"
-        dest: /etc/hostname
-        owner: root
-        group: root
-        mode: "0644"
-
     - name: Write the hosts file as the Debian installer does
       ansible.builtin.copy:
         content: |

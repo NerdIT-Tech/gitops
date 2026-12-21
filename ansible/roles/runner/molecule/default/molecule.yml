@@ -5,8 +5,19 @@
 # service needs a real GitHub App to register, so the test never treats the
 # service as running. The stand-in App key isn't a key, so the job script
 # fails before it reaches GitHub. Prepare installs procps, which the Debian 13
-# Guest image has and the test image doesn't. The driver, platform, and test sequence come
-# from .config/molecule/config.yml.
+# Guest image has and the test image doesn't.
+#
+# The IPv6 handler runs sysctl, and Podman mounts /proc/sys read-only, so this
+# container runs with --privileged. Podman runs rootless on the hosted runner,
+# so the flag reaches only the container's own user and network namespaces.
+# This list replaces the platform in the base config.
+platforms:
+  - name: instance
+    image: localhost/role-test:trixie
+    pre_build_image: true
+    command: /sbin/init
+    systemd: always
+    privileged: true
 provisioner:
   name: ansible
   inventory:
