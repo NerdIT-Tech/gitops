@@ -47,14 +47,7 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no
 
 log() { printf '[rehearsal] %s\n' "$*" >&2; }
 die() { printf '::error::%s\n' "$*" >&2; exit 1; }
-gro# Cloud images ship without a package index, which an installed Debian host
-# has. Wait for cloud-init, then fetch the index, so the QDevice host starts
-# where a real one would.
-prepare_qdevice() {
-  on qdevice01 'cloud-init status --wait > /dev/null; apt-get update -qq'
-}
-
-up() { [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::group::$*" >&2 || log "$*"; }
+group() { [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::group::$*" >&2 || log "$*"; }
 endgroup() { [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::endgroup::" >&2 || true; }
 
 on() { ssh "${SSH_OPTS[@]}" -i "$WORK/id_ed25519" "root@${ADDRESS[$1]}" "${@:2}"; }
@@ -383,6 +376,13 @@ trust_qdevice() {
       | on qdevice01 'cat >> /root/.ssh/authorized_keys'
     on "$host" "echo '${ADDRESS[qdevice01]} $qkey' >> /etc/ssh/ssh_known_hosts"
   done
+}
+
+# Cloud images ship without a package index, which an installed Debian host
+# has. Wait for cloud-init, then fetch the index, so the QDevice host starts
+# where a real one would.
+prepare_qdevice() {
+  on qdevice01 'cloud-init status --wait > /dev/null; apt-get update -qq'
 }
 
 up() {
