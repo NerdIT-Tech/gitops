@@ -1,0 +1,11 @@
+---
+# Role test for ssh: a full scenario, so it covers all of the role. The driver,
+# platform, and test sequence come from .config/molecule/config.yml.
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        # A throwaway public key. Nobody holds its private key.
+        ssh_authorized_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKm0PyIwBs9Czfgm00Qbg+Rr/2KHKYNx5xZZZ32BbfdY role-test

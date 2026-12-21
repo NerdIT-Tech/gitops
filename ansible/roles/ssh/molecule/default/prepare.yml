@@ -1,0 +1,38 @@
+---
+# Make the container look like a Node after Bootstrap: the SSH daemon runs,
+# root's key is installed, and the main configuration includes the drop-ins.
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Install the SSH daemon
+      ansible.builtin.apt:
+        name: openssh-server
+        update_cache: true
+
+    - name: Create root's SSH folder
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install the authorized key for root
+      ansible.builtin.copy:
+        content: "{{ ssh_authorized_keys | join('\n') }}\n"
+        dest: /root/.ssh/authorized_keys
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Include the drop-in folder from the main SSH configuration
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        line: Include /etc/ssh/sshd_config.d/*.conf
+        insertbefore: BOF
+
+    - name: Start the SSH daemon
+      ansible.builtin.service:
+        name: ssh
+        state: started

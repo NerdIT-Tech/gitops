@@ -1,0 +1,26 @@
+---
+# Ask the SSH daemon for its effective configuration, so the test sees what
+# the daemon reads, not only the files the role wrote.
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the effective SSH daemon configuration
+      ansible.builtin.command: /usr/sbin/sshd -T
+      register: ssh_effective_config
+      changed_when: false
+
+    - name: Assert that root may log in only with a key and password login is off
+      ansible.builtin.assert:
+        that:
+          - "'passwordauthentication no' in ssh_effective_config.stdout_lines"
+          - "'kbdinteractiveauthentication no' in ssh_effective_config.stdout_lines"
+          - "'permitrootlogin without-password' in ssh_effective_config.stdout_lines"
+          - "'pubkeyauthentication yes' in ssh_effective_config.stdout_lines"
+
+    - name: Read the service states
+      ansible.builtin.service_facts:
+
+    - name: Assert that the SSH daemon still runs after the reload
+      ansible.builtin.assert:
+        that: ansible_facts['services']['ssh.service']['state'] == 'running'

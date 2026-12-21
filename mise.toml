@@ -86,9 +86,16 @@ run = [
   "tflint --chdir=tofu",
   "yamllint .",
   "ansible-lint ansible",
-  "ansible-playbook -i ansible/inventory/nodes.yml ansible/site.yml --syntax-check",
-  "ansible-playbook -i ansible/inventory/nodes.yml ansible/cluster-check.yml --syntax-check",
-  "ansible-playbook -i ansible/inventory/nodes.yml ansible/runner.yml --syntax-check",
+  # Layer 1: the static inventories parse, and the plays load against both, so
+  # the QDevice plays match a real group. proxmox.yml needs the API token, so
+  # only the check on the Runner loads it.
+  "ansible-inventory -i ansible/inventory/nodes.yml -i ansible/inventory/qdevice.yml --list >/dev/null",
+  "ansible-playbook -i ansible/inventory/nodes.yml -i ansible/inventory/qdevice.yml ansible/site.yml --syntax-check",
+  "ansible-playbook -i ansible/inventory/nodes.yml -i ansible/inventory/qdevice.yml ansible/cluster-check.yml --syntax-check",
+  "ansible-playbook -i ansible/inventory/nodes.yml -i ansible/inventory/qdevice.yml ansible/runner.yml --syntax-check",
+  # Layer 1 guards: argument_specs in every role, pinned collections, and
+  # any_errors_fatal on every play in site.yml.
+  "python scripts/ansible_guards.py ansible",
   "python -m unittest discover -s ansible/tests",
   "python -m unittest discover -s scripts/tests",
   "actionlint",
