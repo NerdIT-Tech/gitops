@@ -1,0 +1,45 @@
+---
+# The Molecule base config that every Role test scenario reuses. Molecule finds
+# this file at the repository root and merges each scenario's molecule.yml on
+# top of it. Run a scenario from its role's folder, for example
+# ansible/roles/ssh, after you build the image from the Containerfile here:
+#
+#   podman build --tag localhost/role-test:trixie .config/molecule
+dependency:
+  name: galaxy
+  enabled: false
+driver:
+  name: podman
+platforms:
+  - name: instance
+    image: localhost/role-test:trixie
+    pre_build_image: true
+    command: /sbin/init
+    # Podman sets up /run, /tmp, and the cgroup for systemd, so the container
+    # needs no --privileged.
+    systemd: always
+ansible:
+  env:
+    # The scenario's role and its siblings, by name.
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/..
+    # The filters and custom modules in ansible/. A real run finds them next to
+    # site.yml and through ansible.cfg. The hostname and qdevice roles use them.
+    ANSIBLE_FILTER_PLUGINS: ${MOLECULE_PROJECT_DIRECTORY}/../../filter_plugins
+    ANSIBLE_LIBRARY: ${MOLECULE_PROJECT_DIRECTORY}/../../library
+  playbooks:
+    # The check step. Every scenario sits at the same depth below the
+    # repository root, so this path works for all of them.
+    side_effect: ../../../../../.config/molecule/check.yml
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - verify
+    - side_effect
+    - destroy

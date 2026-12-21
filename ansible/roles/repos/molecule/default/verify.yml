@@ -1,0 +1,26 @@
+---
+# Ask apt which repositories it uses, so the test sees what apt read and
+# verified, not only the files the role wrote.
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the apt policy
+      ansible.builtin.command: apt-cache policy
+      register: repos_policy
+      changed_when: false
+
+    - name: Assert that apt uses the no-subscription repository and no enterprise one
+      ansible.builtin.assert:
+        that:
+          - repos_policy.stdout is search('download\.proxmox\.com/debian/pve trixie/pve-no-subscription')
+          - repos_policy.stdout is not search('enterprise\.proxmox\.com')
+
+    - name: Read the candidate version of a Proxmox-only package
+      ansible.builtin.command: apt-cache policy proxmox-ve
+      register: repos_proxmox_ve
+      changed_when: false
+
+    - name: Assert that apt can install Proxmox packages from the signed index
+      ansible.builtin.assert:
+        that: repos_proxmox_ve.stdout is search('Candidate:\s+[0-9]')

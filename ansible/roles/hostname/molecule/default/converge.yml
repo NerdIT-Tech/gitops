@@ -1,0 +1,10 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: false
+  # Only for the bind-mounted /etc/hostname; see molecule.yml.
+  module_defaults:
+    ansible.builtin.copy:
+      unsafe_writes: true
+  roles:
+    - role: hostname

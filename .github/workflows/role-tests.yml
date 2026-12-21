@@ -1,0 +1,108 @@
+---
+# Role tests (docs/test-suite.md). Each scenario runs Molecule with Podman in a
+# throwaway container on a hosted runner. Nothing here reads a secret or
+# reaches the Cluster or the Runner.
+name: Role tests
+
+"on":
+  pull_request:
+  schedule:
+    - cron: "24 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  filter:
+    name: Path filter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      roles: ${{ steps.matrix.outputs.roles }}
+    steps:
+      # A pull request checks out its merge commit, so the first parent is the
+      # base branch and the diff is the change.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Pick the scenarios to run
+        id: matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD > changed.txt
+            echo "Changed paths:"
+            cat changed.txt
+            roles=$(python3 scripts/role_test_matrix.py < changed.txt)
+          else
+            roles=$(python3 scripts/role_test_matrix.py --all)
+          fi
+          echo "Scenarios: $roles"
+          echo "roles=$roles" >> "$GITHUB_OUTPUT"
+
+  scenario:
+    name: ${{ matrix.role }}
+    needs: filter
+    if: needs.filter.outputs.roles != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ${{ fromJSON(needs.filter.outputs.roles) }}
+    env:
+      ANSIBLE_FORCE_COLOR: "1"
+      PY_COLORS: "1"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.15"
+
+      - name: Install Molecule and Ansible
+        run: uv sync --locked
+
+      - name: Build the Role test image
+        run: podman build --tag localhost/role-test:trixie .config/molecule
+
+      - name: Run the Role test
+        working-directory: ansible/roles/${{ matrix.role }}
+        run: uv run --locked molecule test
+
+  role-tests:
+    name: role-tests
+    needs: [filter, scenario]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # An empty matrix skips the scenario job, which counts as a pass.
+      - name: Fail unless every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *)
+                echo "::error::A Role test job reported $result."
+                exit 1
+                ;;
+            esac
+          done

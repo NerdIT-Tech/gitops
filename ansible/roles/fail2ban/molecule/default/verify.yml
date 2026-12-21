@@ -1,0 +1,31 @@
+---
+# Ask the Fail2ban server for its jails, so the test sees what the daemon
+# loaded, not only the files the role wrote.
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the status of the proxmox jail
+      ansible.builtin.command: fail2ban-client status proxmox
+      register: fail2ban_proxmox_status
+      changed_when: false
+
+    - name: Read the status of the sshd jail
+      ansible.builtin.command: fail2ban-client status sshd
+      register: fail2ban_sshd_status
+      changed_when: false
+
+    - name: Assert that both jails run
+      ansible.builtin.assert:
+        that:
+          - "'Status for the jail: proxmox' in fail2ban_proxmox_status.stdout"
+          - "'Status for the jail: sshd' in fail2ban_sshd_status.stdout"
+
+    - name: Read the ignore list of the proxmox jail
+      ansible.builtin.command: fail2ban-client get proxmox ignoreip
+      register: fail2ban_ignoreip
+      changed_when: false
+
+    - name: Assert that the management network is never banned
+      ansible.builtin.assert:
+        that: "'192.0.2.0/24' in fail2ban_ignoreip.stdout"

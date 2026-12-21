@@ -1,12 +1,19 @@
 ---
 # Seven plays: Preflight, Baseline, Reboot, Join, ZFS, QDevice and Firewall. Each is a
 # plain list of roles with one tag per role.
+# One failed or unreachable host stops the run for all hosts. Every play sets
+# any_errors_fatal: true, which ends the play where a host fails. That alone
+# doesn't end the run: when a host is unreachable in the last batch of a
+# serial play, the next play still runs on the hosts of the earlier batches.
+# So every play after the first starts with stop_on_failure, which fails every
+# host once an earlier play failed one. `mise run lint` enforces both.
 # Roles take their settings from inventory/group_vars/nodes/<role>.yml. Values
 # shared by several roles come from vars/shared.yml; each role entry maps them
 # to that role's own prefixed input.
 
 - name: Preflight
   hosts: nodes
+  any_errors_fatal: true
   gather_facts: false
   vars_files:
     - vars/shared.yml
@@ -19,10 +26,14 @@
 
 - name: Baseline
   hosts: nodes
+  any_errors_fatal: true
   serial: 1
   vars_files:
     - vars/shared.yml
   roles:
+    # First, so the play stops when an earlier play failed a host.
+    - role: stop_on_failure
+      tags: [always]
     - role: hostname
       tags: [hostname]
       hostname_name: "{{ inventory_hostname_short | lower }}"
@@ -30,11 +41,13 @@
     - role: ssh
       tags: [ssh]
       ssh_authorized_keys: "{{ ssh_public_keys }}"
+    # Before any role that installs a package: a freshly installed Node has
+    # no package index until repos refreshes it.
+    - role: repos
+      tags: [repos]
     - role: fail2ban
       tags: [fail2ban]
       fail2ban_ignore_networks: ["{{ management_network }}"]
-    - role: repos
-      tags: [repos]
     - role: upgrade
       tags: [upgrade]
     - role: chrony
@@ -43,20 +56,28 @@
 
 - name: Reboot
   hosts: nodes
+  any_errors_fatal: true
   serial: 1
   vars_files:
     - vars/shared.yml
   roles:
+    # First, so the play stops when an earlier play failed a host.
+    - role: stop_on_failure
+      tags: [always]
     - role: reboot
       tags: [reboot]
       reboot_root_password: "{{ proxmox_root_password }}"
 
 - name: Join
   hosts: nodes
+  any_errors_fatal: true
   serial: 1
   vars_files:
     - vars/shared.yml
   roles:
+    # First, so the play stops when an earlier play failed a host.
+    - role: stop_on_failure
+      tags: [always]
     - role: cluster
       tags: [cluster]
       cluster_root_password: "{{ proxmox_root_password }}"
@@ -64,9 +85,13 @@
 
 - name: ZFS
   hosts: nodes
+  any_errors_fatal: true
   vars_files:
     - vars/shared.yml
   roles:
+    # First, so the play stops when an earlier play failed a host.
+    - role: stop_on_failure
+      tags: [always]
     - role: zfs
       tags: [zfs]
       zfs_pool_name: "{{ zfs_storage_name }}"
@@ -75,9 +100,13 @@
 
 - name: QDevice
   hosts: qdevice:nodes
+  any_errors_fatal: true
   vars_files:
     - vars/shared.yml
   roles:
+    # First, so the play stops when an earlier play failed a host.
+    - role: stop_on_failure
+      tags: [always]
     - role: chrony
       tags: [chrony]
       chrony_server: "{{ time_server }}"
@@ -93,10 +122,14 @@
 # firewall_enable is passed.
 - name: Firewall
   hosts: nodes
+  any_errors_fatal: true
   serial: 1
   vars_files:
     - vars/shared.yml
   roles:
+    # First, so the play stops when an earlier play failed a host.
+    - role: stop_on_failure
+      tags: [always]
     - role: firewall
       tags: [firewall]
       firewall_management_network: "{{ management_network }}"

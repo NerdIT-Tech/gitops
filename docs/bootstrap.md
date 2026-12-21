@@ -1,7 +1,7 @@
 # One-time bootstrap
 
 1. **Vault.** Generate an age key with `age-keygen`. Store the whole output in a Bitwarden secure note named `homelab-iac age key`. Put the public key in `.sops.yaml`. Turn on the SSH agent in the Bitwarden desktop app and add your SSH key.
-2. **Proxmox.** Create a service user (for example `iac@pve`) with a least-privilege role. Create two API tokens for it: one for OpenTofu and one for Ansible. The Ansible token needs `Sys.Audit` and `Sys.Modify` on `/`, `Datastore.Allocate` on `/storage` and `VM.Audit` and `VM.GuestAgent.Audit` on `/vms` ([ADR 0004](adr/0004-use-the-collection-then-custom-modules.md)).
+2. **Proxmox.** Create a service user (for example `iac@pve`) with a least-privilege role. Create two API tokens for it: one for OpenTofu and one for Ansible. The Ansible token needs `Sys.Audit` and `Sys.Modify` on `/`, `Datastore.Allocate` and `Datastore.Audit` on `/storage` and `VM.Audit` and `VM.GuestAgent.Audit` on `/vms` ([ADR 0004](adr/0004-use-the-collection-then-custom-modules.md)).
 3. **AWS.** Create a private S3 bucket with versioning and default encryption on. Create an IAM user limited to that bucket (`s3:ListBucket`, `GetObject`, `PutObject`, `DeleteObject`). Fill in the bucket and region in `tofu/backend.tf`.
 4. **Secrets file.** Run `mise run unlock`, then `sops secrets/secrets.enc.yaml`. Add these keys:
    - `PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN` (OpenTofu)

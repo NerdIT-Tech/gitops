@@ -10,6 +10,10 @@ dependencies = [
     "requests==2.34.2",
     # The community.proxmox modules need it on the controller.
     "proxmoxer==2.3.0",
+    # Role tests (CI only). The Podman driver uses containers.podman, which the
+    # ansible package ships.
+    "molecule==26.12.0",
+    "molecule-plugins==26.11.0",
 ]
 
 [tool.uv]

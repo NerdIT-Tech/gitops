@@ -1,0 +1,335 @@
+---
+# The Rehearsal (docs/test-suite.md): the whole Configuration against two
+# nested Proxmox VE hosts and a QDevice VM, built and destroyed in one job on
+# a hosted runner. The nested hosts are not Nodes. No job here reads a secret,
+# uses an environment, or reaches the Cluster or the Runner.
+name: Rehearsal
+
+"on":
+  pull_request:
+  schedule:
+    - cron: "36 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Path filter
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rehearse: ${{ steps.filter.outputs.rehearse }}
+    steps:
+      - name: Check out the merge commit and its base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # The merge commit's first parent is the base, so this diff is exactly
+      # what the pull request adds.
+      - name: Look for changes to Configuration or to the Rehearsal
+        id: filter
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          echo "$changed"
+          pattern='^(ansible/(site\.yml|cluster-check\.yml|ansible\.cfg|requirements\.yml|roles/|inventory/|vars/|library/|filter_plugins/)|pyproject\.toml$|uv\.lock$|scripts/rehearsal/|\.github/workflows/rehearsal\.yml$)'
+          if grep -Eq "$pattern" <<< "$changed"; then
+            echo "rehearse=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rehearse=false" >> "$GITHUB_OUTPUT"
+            echo "No change to Configuration or to the Rehearsal, so the Rehearsal is skipped."
+          fi
+
+  clean:
+    name: Clean Rehearsal
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.rehearse == 'true') }}
+    # x64 only: arm64 runners have no /dev/kvm.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # GitHub's documented step for KVM on hosted runners. /dev/kvm is
+      # root:kvm 0660 until this rule opens it to the runner user.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+
+      - name: Install Ansible and the collections
+        run: |
+          uv sync --locked
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/ansible-galaxy collection install -r ansible/requirements.yml
+
+      # Only the checksum-pinned downloads (the ISO, the assistant, and the
+      # cloud image). No VM disk, key, or password is ever cached.
+      - name: Restore the base images
+        id: images
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/rehearsal
+          key: rehearsal-images-${{ hashFiles('scripts/rehearsal/versions.env') }}
+
+      - name: Build the nested hosts and the QDevice
+        run: scripts/rehearsal/rehearsal.sh up
+
+      - name: Save the base images
+        if: steps.images.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/rehearsal
+          key: rehearsal-images-${{ hashFiles('scripts/rehearsal/versions.env') }}
+
+      - name: Apply site.yml with every hand-only switch on
+        run: scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/apply.log" ansible/site.yml
+
+      - name: Rerun site.yml, which must report changed=0
+        run: |
+          scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/rerun.log" ansible/site.yml
+          scripts/rehearsal/rehearsal.sh assert-idempotent "$RUNNER_TEMP/rehearsal-logs/rerun.log"
+
+      - name: Verify with cluster-check.yml
+        run: scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/verify.log" ansible/cluster-check.yml
+
+      - name: Show the console logs
+        if: failure()
+        run: scripts/rehearsal/rehearsal.sh logs
+
+  # The base SHA's site.yml, then the pull request's, on the same hosts: what
+  # configure does to the Nodes after merge. Everything but the first run comes
+  # from the pull request; the first run uses only the base SHA's ansible/,
+  # Python environment, and collections.
+  main-first:
+    name: Main-first Rehearsal
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.rehearse == 'true' }}
+    # x64 only: arm64 runners have no /dev/kvm.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the base SHA's Configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ansible/
+            /pyproject.toml
+            /uv.lock
+            /.python-version
+
+      # GitHub's documented step for KVM on hosted runners. /dev/kvm is
+      # root:kvm 0660 until this rule opens it to the runner user.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+
+      - name: Install the pull request's Ansible and collections
+        run: |
+          uv sync --locked
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/ansible-galaxy collection install -r ansible/requirements.yml
+
+      # Restore only: the clean Rehearsal saves the cache, and two jobs that
+      # both save the same key would race.
+      - name: Restore the base images
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/rehearsal
+          key: rehearsal-images-${{ hashFiles('scripts/rehearsal/versions.env') }}
+
+      - name: Build the nested hosts and the QDevice
+        run: scripts/rehearsal/rehearsal.sh up
+
+      # Everything of the base SHA's happens in this one step, so a failure in
+      # main's Configuration shows here and not in a later step. Its own venv
+      # and collections path keep the pull request's tools out of this run.
+      - name: apply `main`
+        env:
+          BASE: ${{ github.workspace }}/base
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/base-collections
+        run: |
+          uv sync --locked --project "$BASE"
+          export PATH="$BASE/.venv/bin:$PATH"
+          ansible-galaxy collection install -r "$BASE/ansible/requirements.yml" -p "$ANSIBLE_COLLECTIONS_PATH"
+          REHEARSAL_ANSIBLE_DIR="$BASE/ansible" scripts/rehearsal/rehearsal.sh inventory
+          scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/main.log" "$BASE/ansible/site.yml"
+
+      - name: Apply the pull request's site.yml with every hand-only switch on
+        run: |
+          scripts/rehearsal/rehearsal.sh inventory
+          scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/apply.log" ansible/site.yml
+
+      - name: Rerun site.yml, which must report changed=0
+        run: |
+          scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/rerun.log" ansible/site.yml
+          scripts/rehearsal/rehearsal.sh assert-idempotent "$RUNNER_TEMP/rehearsal-logs/rerun.log"
+
+      - name: Verify with cluster-check.yml
+        run: scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/verify.log" ansible/cluster-check.yml
+
+      - name: Show the console logs
+        if: failure()
+        run: scripts/rehearsal/rehearsal.sh logs
+
+  # The interrupted Rehearsal (issue #61): pve02 drops off the network once
+  # pve01 has joined, the run must stop there, and a later full run must finish
+  # the Cluster. Weekly and on dispatch only, beside the clean Rehearsal; the
+  # rehearsal summary does not wait for it.
+  interrupted:
+    name: Interrupted Rehearsal
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: ${{ github.workflow }}-interrupted
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+
+      - name: Install Ansible and the collections
+        run: |
+          uv sync --locked
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/ansible-galaxy collection install -r ansible/requirements.yml
+
+      # Restore only: the clean Rehearsal saves the images.
+      - name: Restore the base images
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/rehearsal
+          key: rehearsal-images-${{ hashFiles('scripts/rehearsal/versions.env') }}
+
+      - name: Build the nested hosts and the QDevice
+        run: scripts/rehearsal/rehearsal.sh up
+
+      # The cut never stops a QEMU process or a task: pve02 keeps running,
+      # cut off from the bridge. Server keepalives make an SSH session that is
+      # open at the cut fail in 15 seconds instead of waiting for TCP to give
+      # up, so Ansible reports pve02 unreachable.
+      - name: Apply site.yml and cut pve02 off when pve01's Join batch ends
+        env:
+          ANSIBLE_SSH_ARGS: -C -o ControlMaster=auto -o ControlPersist=60s -o ServerAliveInterval=5 -o ServerAliveCountMax=3
+        run: |
+          log="$RUNNER_TEMP/rehearsal-logs/interrupted.log"
+          mkdir -p "$(dirname "$log")"
+          scripts/rehearsal/rehearsal.sh playbook "$log" ansible/site.yml &
+          run=$!
+          cut=0
+          scripts/rehearsal/rehearsal.sh interrupt "$log" "$run" || cut=$?
+          status=0
+          wait "$run" || status=$?
+          echo "The first run exited $status."
+          if ((cut != 0)); then exit 1; fi
+          scripts/rehearsal/rehearsal.sh assert-interrupted "$log" "$status"
+
+      - name: Bring pve02 back
+        run: scripts/rehearsal/rehearsal.sh link pve02 up
+
+      - name: Apply site.yml again, which must finish the Cluster
+        run: scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/recover.log" ansible/site.yml
+
+      - name: Rerun site.yml, which must report changed=0
+        run: |
+          scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/rerun.log" ansible/site.yml
+          scripts/rehearsal/rehearsal.sh assert-idempotent "$RUNNER_TEMP/rehearsal-logs/rerun.log"
+
+      - name: Verify with cluster-check.yml
+        run: scripts/rehearsal/rehearsal.sh playbook "$RUNNER_TEMP/rehearsal-logs/verify.log" ansible/cluster-check.yml
+
+      - name: Show the console logs
+        if: failure()
+        run: scripts/rehearsal/rehearsal.sh logs
+
+  # The required check. It always reports, so a skipped Rehearsal still turns
+  # green, and a failed or cancelled one turns it red.
+  rehearsal:
+    name: rehearsal
+    needs: [changes, clean, main-first]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # The same rule as role-tests: a skip from the path filter is a pass.
+      - name: Fail unless every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *)
+                echo "::error::A Rehearsal job reported $result."
+                exit 1
+                ;;
+            esac
+          done
