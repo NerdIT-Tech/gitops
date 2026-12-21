@@ -40,6 +40,6 @@ scenario:
     - prepare
     - converge
     - idempotence
-    - side_effect
     - verify
+    - side_effect
     - destroy

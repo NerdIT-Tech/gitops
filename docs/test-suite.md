@@ -2,7 +2,7 @@
 
 This page is the gate table for the Configuration test suite. For each job, it gives the trigger, whether the job is a required check, its timeout, and its concurrency group. The decisions behind each row live in the tickets of [Map: Configuration test suite](https://github.com/NerdIT-Tech/gitops/issues/45). The table itself comes from [What is the final gate table?](https://github.com/NerdIT-Tech/gitops/issues/63).
 
-None of these workflows exists yet. Build them to match this page, and change this page when a decision changes.
+When a decision changes, change this page in the same pull request.
 
 ## Layers
 
@@ -96,4 +96,25 @@ A job that runs over its timeout fails, and its summary check turns red. No job 
 
 When a scheduled run fails, GitHub emails the owner. No job opens an issue or a comment.
 
-The Rehearsal and Role test timeouts are estimates, because nobody has timed a run yet. After the first real runs, set each timeout to about twice the measured time, rounded up to 5 minutes, and update this table. The check, configure, and Drift timeouts come from ADRs 0008 and 0010.
+The Rehearsal and Role test timeouts are estimates. At the timeout review, set each timeout to about twice the measured time, rounded up to 5 minutes, and update the gate table. Until then, the timeouts stay as they are. The check, configure, and Drift timeouts come from ADRs 0008 and 0010.
+
+## Measured times
+
+The following times come from pull request runs with a warm Actions cache. A cold cache adds about 40 seconds of downloads.
+
+| Job | Whole job | Source |
+|---|---|---|
+| Clean Rehearsal | 10:16-13:01 | [#68](https://github.com/NerdIT-Tech/gitops/issues/68), [#70](https://github.com/NerdIT-Tech/gitops/issues/70), [#71](https://github.com/NerdIT-Tech/gitops/issues/71) |
+| Main-first Rehearsal | 11:07-12:46 | [#70](https://github.com/NerdIT-Tech/gitops/issues/70), [#71](https://github.com/NerdIT-Tech/gitops/issues/71) |
+| Interrupted Rehearsal | 10:56 | [#71](https://github.com/NerdIT-Tech/gitops/issues/71) |
+
+In the clean Rehearsal from #68, the build took 4:26, the `site.yml` apply 5:40, and the rerun 0:52. The main-first run in #70 changed little on top of its base, so a pull request that changes more Configuration takes longer.
+
+## Deviations
+
+The built suite differs from the decisions in these ways:
+
+- The `runner` scenario runs its container with `--privileged`, because the IPv6 handler runs `sysctl` and Podman mounts `/proc/sys` read-only. Podman runs rootless on the hosted runner, so the flag reaches only the container's own namespaces.
+- The `chrony` scenario overrides the chrony unit to run `chronyd -x`, because a container lacks `CAP_SYS_TIME`. The test never shows that the shipped unit runs or that the clock syncs.
+- The `repos` scenario fetches the Proxmox keyring from `enterprise.proxmox.com`, pinned by checksum, because `download.proxmox.com` returns 404 for it.
+- The Rehearsal runner installs its apt packages (`qemu`, `xorriso`, and `chrony`) unpinned, from the hosted image's Ubuntu archive.

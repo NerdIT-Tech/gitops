@@ -24,7 +24,11 @@ ROLES_DIR = "ansible/roles"
 
 # A change to any of these runs every scenario. Keep this list in step with
 # the shared Role test setup.
-SHARED_PREFIXES = (".config/molecule/",)
+SHARED_PREFIXES = (
+    ".config/molecule/",
+    "ansible/filter_plugins/",
+    "ansible/library/",
+)
 SHARED_FILES = frozenset(
     {
         "pyproject.toml",

@@ -51,6 +51,8 @@ class SelectRolesTest(unittest.TestCase):
             "ansible/ansible.cfg",
             ".github/workflows/role-tests.yml",
             "scripts/role_test_matrix.py",
+            "ansible/filter_plugins/network.py",
+            "ansible/library/proxmox_thing.py",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.select([path]), SCENARIOS)

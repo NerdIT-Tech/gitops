@@ -69,10 +69,11 @@ Detail: [references/security.md](references/security.md)
 
 - There is one Cluster and no separate dev, QA, or prod environment. GIT-05, CI-05, CI-07, SEC-09, and the per-environment thresholds in SEC-07 have nothing to promote between; apply their intent (pin, review, plan the rollback) to the one Cluster.
 - **Secrets (SEC-01):** secrets live in the Secrets file, encrypted with SOPS and age, and reach Ansible as environment variables through `sops exec-env` in the `mise` tasks. This repo does not use Ansible Vault. "Vault" here means Bitwarden, which holds the age key ([ADR 0002](../../../docs/adr/0002-keep-keys-in-the-vault-and-fetch-into-tmpfs.md)). Never read, decrypt to disk, or print the Secrets file or the age key.
-- **SEC-02:** gitleaks runs in `.pre-commit-config.yaml` and in `mise run lint`. There is no CI yet, so CI-02 is not met.
+- **SEC-02 and CI-02:** gitleaks runs in `.pre-commit-config.yaml` and in `mise run lint`. The `lint` workflow runs `mise run lint` on every pull request, so CI runs the same checks as a laptop.
+- **CI-04:** every pull request must pass three required checks, on hosted runners with no secrets: `lint`, `role-tests` (Molecule scenarios), and `rehearsal` (the clean and main-first Rehearsals on throwaway Nodes). After merge, the Runner workflows check and configure the Cluster behind approvals, and check it for Drift daily. `docs/test-suite.md` is the gate table.
 - **GIT-06:** `AGENTS.md` requires every version pinned and forbids `latest`. Pin tools in `mise.toml` and collections in `ansible/requirements.yml`. Upstream's Molecule example uses a `:latest` image; pin a tag or digest instead.
 - **TST-02:** there is no `.ansible-lint`, so the default profile runs. Adding `profile: production` is a reasonable next step.
-- **TST-03:** Molecule is not installed. Adding it means pinning it in `mise.toml` and adding a `mise` task.
+- **TST-03:** Molecule is pinned in `pyproject.toml`, with the shared base config in `.config/molecule/`. Each role with a scenario keeps it in `molecule/default/`. Role tests run only in CI, in the `role-tests` workflow; there is no `mise` task for them.
 - **TST-06:** agents verify with `mise run check` (`--check --diff`). A real second run is `mise run configure`, which only a human runs.
 - **NAM-04 and GIT-01:** see `ansible-structure` for this repo's commit style.
 
