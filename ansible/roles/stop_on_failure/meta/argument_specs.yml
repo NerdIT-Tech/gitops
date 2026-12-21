@@ -1,0 +1,8 @@
+---
+argument_specs:
+  main:
+    short_description: Stop the run when an earlier play failed a host
+    description:
+      - Fails every host of the play when a host failed or was unreachable in an earlier play.
+      - site.yml lists it first in every play but the first.
+    options: {}

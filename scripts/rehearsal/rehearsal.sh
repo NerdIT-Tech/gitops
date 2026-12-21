@@ -505,19 +505,27 @@ interrupt() {
   done
 }
 
-# The first run must stop: any_errors_fatal ends it when pve02 drops out of
-# Join, so it exits non-zero, its recap shows pve02 unreachable, and no play
-# after Join starts on pve01 or anywhere else.
+# The first run must stop: once pve02 drops out of Join, it exits non-zero, its
+# recap shows pve02 unreachable, and no task of a later play runs on pve01.
+# The later plays may print their headers, gather facts, and run
+# stop_on_failure, the guard that fails every host and so ends the run.
 assert_interrupted() {
-  local logfile=$1 status=$2 recap play last errors=()
+  local logfile=$1 status=$2 recap last leaks errors=()
   if [[ $status == 0 ]]; then
     errors+=("The run exited 0, so it did not stop when pve02 dropped out.")
   fi
-  for play in "${LATER_PLAYS[@]}"; do
-    if grep -q "^PLAY \[$play\]" "$logfile"; then
-      errors+=("The $play play ran after Join, so the run did not stop at Join.")
-    fi
-  done
+  leaks=$(awk -v later="${LATER_PLAYS[*]}" '
+    BEGIN { n = split(later, names, " "); for (i = 1; i <= n; i++) is_later[names[i]] = 1 }
+    /^PLAY \[/ { play = $0; sub(/^PLAY \[/, "", play); sub(/\].*/, "", play); task = ""; next }
+    /^TASK \[/ { task = $0; sub(/^TASK \[/, "", task); sub(/\] \**$/, "", task); next }
+    !is_later[play] || task == "Gathering Facts" || task ~ /^stop_on_failure : / { next }
+    /^[a-z]+: \[pve01[] ]/ || (/^included: / && / for .*pve01/) { print play ": " task }
+  ' "$logfile" | sort -u)
+  if [[ -n $leaks ]]; then
+    while IFS= read -r line; do
+      errors+=("A task after Join ran on pve01, so the run did not stop at Join: $line")
+    done <<< "$leaks"
+  fi
   last=$(sed -n 's/^PLAY \[\(.*\)\] .*/\1/p' "$logfile" | tail -n 1)
   if [[ $last != Join && ! " ${LATER_PLAYS[*]} " =~ " $last " ]]; then
     errors+=("The run stopped in the ${last:-first} play, before pve02's Join batch.")
@@ -533,7 +541,7 @@ assert_interrupted() {
     printf '::error::%s\n' "${errors[@]}"
     return 1
   fi
-  echo "The run stopped at Join with pve02 unreachable (exit $status), and no later play ran."
+  echo "The run stopped at Join with pve02 unreachable (exit $status), and no task after Join ran on pve01."
 }
 
 show_logs() {

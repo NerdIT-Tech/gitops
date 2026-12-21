@@ -243,6 +243,42 @@ class InterruptedRunCheck(unittest.TestCase):
 
     INTERRUPTED = BEFORE_JOIN + PVE01_JOIN_BATCH + PVE02_JOIN_BATCH + PVE02_UNREACHABLE
 
+    # What site.yml prints after Join once stop_on_failure ends the run: the
+    # ZFS play gathers facts, the guard fails pve01, and the later plays
+    # print their headers with no host left.
+    STOPPED_BY_THE_GUARD = """fatal: [pve02]: UNREACHABLE! =>
+    changed: false
+    unreachable: true
+
+PLAY [ZFS] *********************************************************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [pve01]
+
+TASK [stop_on_failure : Validating arguments against arg spec 'main' - Stop the run when an earlier play failed a host] ***
+ok: [pve01]
+
+TASK [stop_on_failure : Fail when an earlier play failed a host] ***************
+[ERROR]: Task failed: Action failed: An earlier play failed on pve02, so the run stops here.
+fatal: [pve01]: FAILED! =>
+    assertion: ansible_play_hosts | length == ansible_play_hosts_all | length
+    changed: false
+
+NO MORE HOSTS LEFT *************************************************************
+
+PLAY [QDevice] *****************************************************************
+
+TASK [stop_on_failure : Fail when an earlier play failed a host] ***************
+fatal: [qdevice01]: FAILED! =>
+    changed: false
+
+PLAY [Firewall] ****************************************************************
+
+PLAY [Firewall] ****************************************************************
+
+PLAY RECAP *********************************************************************
+""" + recap_line("pve01", ok=61, changed=30, failed=1) + recap_line("pve02", ok=40, changed=20, unreachable=1) + "\n"
+
     def check(self, text: str, status: int) -> subprocess.CompletedProcess[str]:
         with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as log:
             log.write(text)
@@ -252,6 +288,22 @@ class InterruptedRunCheck(unittest.TestCase):
     def test_passes_when_the_run_stops_at_join_with_pve02_unreachable(self) -> None:
         result = self.check(self.INTERRUPTED, 4)
         self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_passes_when_stop_on_failure_ends_the_run_after_join(self) -> None:
+        text = BEFORE_JOIN + PVE01_JOIN_BATCH + PVE02_JOIN_BATCH + self.STOPPED_BY_THE_GUARD
+        result = self.check(text, 2)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_fails_when_a_task_after_the_guard_runs_on_pve01(self) -> None:
+        leak = """
+TASK [zfs : Create the pool] ***************************************************
+changed: [pve01]
+
+NO MORE HOSTS LEFT"""
+        text = BEFORE_JOIN + PVE01_JOIN_BATCH + PVE02_JOIN_BATCH + self.STOPPED_BY_THE_GUARD
+        result = self.check(text.replace("\nNO MORE HOSTS LEFT", leak, 1), 2)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("zfs : Create the pool", result.stdout)
 
     def test_fails_when_the_run_does_not_stop(self) -> None:
         result = self.check(self.INTERRUPTED, 0)
@@ -311,6 +363,7 @@ class RehearsalWorkflow(unittest.TestCase):
         timeouts = {name: job["timeout-minutes"] for name, job in self.jobs.items()}
         self.assertEqual(timeouts["changes"], 5)
         self.assertEqual(timeouts["clean"], 60)
+        self.assertEqual(timeouts["main-first"], 90)
         self.assertEqual(timeouts["rehearsal"], 5)
         self.assertEqual(timeouts["interrupted"], 90)
 
@@ -320,7 +373,56 @@ class RehearsalWorkflow(unittest.TestCase):
         self.assertIn("always()", summary["if"])
         self.assertIn("github.event_name == 'pull_request'", summary["if"])
         self.assertIn("clean", summary["needs"])
+        self.assertIn("main-first", summary["needs"])
         self.assertIn("changes", summary["needs"])
+
+    def test_main_first_runs_on_pull_requests_only(self) -> None:
+        condition = self.jobs["main-first"]["if"]
+        self.assertIn("github.event_name == 'pull_request'", condition)
+        self.assertNotIn("!=", condition)
+        self.assertIn("needs.changes.outputs.rehearse == 'true'", condition)
+
+    def test_main_first_applies_main_then_the_pull_request(self) -> None:
+        names = [step["name"] for step in self.jobs["main-first"]["steps"]]
+        order = [
+            "Build the nested hosts and the QDevice",
+            "apply `main`",
+            "Apply the pull request's site.yml with every hand-only switch on",
+            "Rerun site.yml, which must report changed=0",
+            "Verify with cluster-check.yml",
+        ]
+        self.assertEqual([n for n in names if n in order], order)
+        rerun = self.step("main-first", "Rerun site.yml, which must report changed=0")
+        self.assertIn("assert-idempotent", rerun["run"])
+
+    def test_main_first_checks_out_only_the_base_configuration(self) -> None:
+        checkout = self.step("main-first", "Check out the base SHA's Configuration")
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.pull_request.base.sha }}")
+        self.assertEqual(
+            checkout["with"]["sparse-checkout"].split(),
+            ["/ansible/", "/pyproject.toml", "/uv.lock", "/.python-version"],
+        )
+
+    def test_only_apply_main_uses_the_base_checkout(self) -> None:
+        # A failure in main's Configuration then always shows in this step.
+        apply = self.step("main-first", "apply `main`")
+        self.assertIn('uv sync --locked --project "$BASE"', apply["run"])
+        self.assertIn("ANSIBLE_COLLECTIONS_PATH", apply["env"])
+        self.assertIn('REHEARSAL_ANSIBLE_DIR="$BASE/ansible"', apply["run"])
+        self.assertIn('"$BASE/ansible/site.yml"', apply["run"])
+        for step in self.jobs["main-first"]["steps"]:
+            if step["name"] != "apply `main`":
+                with self.subTest(step=step["name"]):
+                    self.assertNotIn("BASE", str(step))
+
+    def test_main_first_never_saves_the_image_cache(self) -> None:
+        # The clean Rehearsal saves it; two saves of one key would race.
+        for step in self.jobs["main-first"]["steps"]:
+            self.assertFalse(step.get("uses", "").startswith("actions/cache/save@"))
+            self.assertFalse(step.get("uses", "").startswith("actions/cache@"))
+
+    def step(self, job: str, name: str) -> dict:
+        return next(s for s in self.jobs[job]["steps"] if s["name"] == name)
 
     def test_interrupted_runs_only_on_schedule_and_dispatch(self) -> None:
         condition = self.jobs["interrupted"]["if"]
