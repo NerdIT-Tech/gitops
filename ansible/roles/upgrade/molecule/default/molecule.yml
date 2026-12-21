@@ -1,0 +1,25 @@
+---
+# Role test for upgrade: a partial scenario that covers the packages only. One
+# container keeps the default and must stay untouched; the other runs the
+# dist-upgrade with upgrade_run set. It leaves out the kernel check: a
+# container has no kernel of its own, so prepare plants an empty
+# /boot/vmlinuz-<running kernel> and the role never reports a pending reboot.
+#
+# This list replaces the platform in the base config.
+platforms:
+  - name: instance
+    image: localhost/role-test:trixie
+    pre_build_image: true
+    command: /sbin/init
+    systemd: always
+  - name: noop
+    image: localhost/role-test:trixie
+    pre_build_image: true
+    command: /sbin/init
+    systemd: always
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        upgrade_run: true

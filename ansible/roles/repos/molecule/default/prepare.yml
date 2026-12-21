@@ -1,0 +1,22 @@
+---
+# Make the container look like a Proxmox VE 9 Node: install the real Proxmox
+# archive keyring where the proxmox-archive-keyring package puts it. The URL
+# and checksum come from the Proxmox guide "Install Proxmox VE on Debian 13
+# Trixie". Bump both together when Proxmox rotates the key.
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Install the CA certificates for the keyring download
+      ansible.builtin.apt:
+        name: ca-certificates
+        update_cache: true
+
+    - name: Install the Proxmox archive keyring
+      ansible.builtin.get_url:
+        url: https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
+        dest: /usr/share/keyrings/proxmox-archive-keyring.gpg
+        checksum: sha256:136673be77aba35dcce385b28737689ad64fd785a797e57897589aed08db6e45
+        owner: root
+        group: root
+        mode: "0644"

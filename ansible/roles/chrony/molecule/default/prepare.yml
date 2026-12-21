@@ -1,0 +1,32 @@
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Refresh the package index
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Create the drop-in folder for the chrony unit
+      ansible.builtin.file:
+        path: /etc/systemd/system/chrony.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # The empty ConditionCapability= clears the unit's CAP_SYS_TIME condition,
+    # and the empty ExecStart= clears the shipped command before the new one.
+    - name: Run chronyd without clock control in the container
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          ConditionCapability=
+
+          [Service]
+          ExecStart=
+          ExecStart=!/usr/sbin/chronyd -x
+        dest: /etc/systemd/system/chrony.service.d/role-test.conf
+        owner: root
+        group: root
+        mode: "0644"
