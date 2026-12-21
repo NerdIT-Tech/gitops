@@ -350,10 +350,18 @@ wait_for_ssh() {
   log "$host answers SSH"
 }
 
+# SSH answers before the Proxmox VE services are up, and pveum fails while the
+# cluster file system is not online.
+wait_for_pve() {
+  local host=$1
+  on "$host" "timeout $BOOT_TIMEOUT sh -c 'until systemctl is-active --quiet pve-cluster pvedaemon pveproxy \
+    && [ -e /etc/pve/local/pve-ssl.pem ]; do sleep 2; done'" \
+    || die "The Proxmox VE services on $host did not start within $BOOT_TIMEOUT seconds."
+}
+
 # The Ansible API token, as docs/bootstrap.md describes it, on the seed. The
 # other host gets the seed's /etc/pve when it joins.
 make_token() {
-  on pve01 'until pveum user list > /dev/null 2>&1; do sleep 2; done'
   on pve01 pveum role add RehearsalAnsible \
     -privs Sys.Audit,Sys.Modify,Datastore.Allocate,VM.Audit,VM.GuestAgent.Audit
   on pve01 pveum user add iac@pve
@@ -402,6 +410,7 @@ up() {
   for host in "${PVE_HOSTS[@]}"; do boot_pve "$host"; done
   boot_qdevice
   for host in "${PVE_HOSTS[@]}" qdevice01; do wait_for_ssh "$host"; done
+  for host in "${PVE_HOSTS[@]}"; do wait_for_pve "$host"; done
   endgroup
   group "Bootstrap the hosts"
   make_token
