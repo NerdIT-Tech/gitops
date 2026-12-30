@@ -23,16 +23,6 @@
       a drop-in file would be ignored. Add the line, then run again.
     quiet: true
 
-- name: Restrict root to key login
-  ansible.builtin.template:
-    src: 10-root-key-only.conf.j2
-    dest: "{{ ssh_config_dir }}/10-root-key-only.conf"
-    owner: root
-    group: root
-    mode: "0644"
-    validate: /usr/sbin/sshd -t -f %s
-  notify: Reload sshd
-
 - name: Read the keys installed for root
   ansible.builtin.slurp:
     src: "{{ ssh_root_authorized_keys_file }}"
@@ -60,6 +50,16 @@
       {{ ssh_root_authorized_keys_file }}. Password login stays on. Install the
       key during Bootstrap (see docs/bootstrap.md), then run again.
     quiet: true
+
+- name: Restrict root to key login
+  ansible.builtin.template:
+    src: 10-root-key-only.conf.j2
+    dest: "{{ ssh_config_dir }}/10-root-key-only.conf"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload sshd
 
 - name: Turn password login off
   ansible.builtin.template:
