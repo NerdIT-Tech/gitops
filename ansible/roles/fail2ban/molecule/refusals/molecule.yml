@@ -1,0 +1,22 @@
+---
+# Refusal cases for fail2ban: the role must stop at its guard, before it
+# changes anything. The driver and platform come from
+# .config/molecule/config.yml. The sequence drops idempotence, verify, and the
+# check step, because every converge here is meant to fail.
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        # A documentation network (RFC 5737), never a real one. Each case
+        # overrides it with its bad input.
+        fail2ban_ignore_networks:
+          - 192.0.2.0/24
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - destroy
