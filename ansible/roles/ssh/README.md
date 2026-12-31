@@ -6,9 +6,10 @@ Makes root SSH login key-only.
 
 1. Stops the run if `/etc/ssh/sshd_config` has no `Include` line for the
    drop-in directory.
-2. Writes `10-root-key-only.conf`: root may log in only with a key.
-3. Confirms every key in `ssh_authorized_keys` is installed for root. If one
-   is missing, the run stops and password login stays on.
+2. Confirms every key in `ssh_authorized_keys` is installed for root. If one
+   is missing, the run stops before it writes anything, so root's password
+   login stays on.
+3. Writes `10-root-key-only.conf`: root may log in only with a key.
 4. Writes `20-no-password-login.conf`: password login off.
 
 Each file is checked with `sshd -t` before it is written, and the daemon is
