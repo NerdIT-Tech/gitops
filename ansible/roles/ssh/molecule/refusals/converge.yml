@@ -1,0 +1,142 @@
+---
+# Runs the role once per refusal case. Each case must fail at its guard, by
+# exact task name, and leave every file the role writes unchanged. The final
+# assert fails the scenario unless every case refused.
+#
+# ansible_failed_task holds the task's own name attribute, without the
+# "ssh : " prefix that the run output adds, so each case matches the name
+# exactly as tasks/main.yml spells it.
+- name: Converge
+  hosts: all
+  gather_facts: false
+  vars:
+    # The drop-in folder for the "no Include line" case. The main
+    # configuration has no Include line for it.
+    ssh_refusals_unincluded_dir: /etc/ssh/refusals.d
+    # Every file the role writes, in the default folder and in the folder above.
+    ssh_refusals_managed_files:
+      - /etc/ssh/sshd_config.d/10-root-key-only.conf
+      - /etc/ssh/sshd_config.d/20-no-password-login.conf
+      - "{{ ssh_refusals_unincluded_dir }}/10-root-key-only.conf"
+      - "{{ ssh_refusals_unincluded_dir }}/20-no-password-login.conf"
+  tasks:
+    - name: Refuse to run without an authorized key
+      block:
+        - name: Take checksums of the managed files before the role runs
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ ssh_refusals_managed_files }}"
+          register: ssh_refusals_before
+
+        - name: Run the role with no authorized key
+          ansible.builtin.include_role:
+            name: ssh
+          vars:
+            ssh_authorized_keys: []
+      rescue:
+        - name: Check that the role failed at the authorized key guard
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Fail when no authorized key is configured'
+
+        - name: Take checksums of the managed files after the role fails
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ ssh_refusals_managed_files }}"
+          register: ssh_refusals_after
+
+        - name: Check that no managed file changed
+          ansible.builtin.assert:
+            that: >-
+              (ssh_refusals_before.results | map(attribute='stat.checksum', default='absent') | list)
+              == (ssh_refusals_after.results | map(attribute='stat.checksum', default='absent') | list)
+
+        - name: Record the refusal
+          ansible.builtin.set_fact:
+            ssh_refusals_refused: "{{ ssh_refusals_refused | default([]) + ['no_authorized_key'] }}"
+
+    # The ssh_config_dir variable expresses this case: the main configuration
+    # includes /etc/ssh/sshd_config.d, not the folder the role gets, so the
+    # case needs no setup and no undo.
+    - name: Refuse to run when the main configuration has no Include line
+      block:
+        - name: Take checksums of the managed files before the role runs
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ ssh_refusals_managed_files }}"
+          register: ssh_refusals_before
+
+        - name: Run the role with a drop-in folder that is not included
+          ansible.builtin.include_role:
+            name: ssh
+          vars:
+            ssh_config_dir: "{{ ssh_refusals_unincluded_dir }}"
+      rescue:
+        - name: Check that the role failed at the Include line guard
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Fail when the main SSH configuration does not include drop-ins'
+
+        - name: Take checksums of the managed files after the role fails
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ ssh_refusals_managed_files }}"
+          register: ssh_refusals_after
+
+        - name: Check that no managed file changed
+          ansible.builtin.assert:
+            that: >-
+              (ssh_refusals_before.results | map(attribute='stat.checksum', default='absent') | list)
+              == (ssh_refusals_after.results | map(attribute='stat.checksum', default='absent') | list)
+
+        - name: Record the refusal
+          ansible.builtin.set_fact:
+            ssh_refusals_refused: "{{ ssh_refusals_refused | default([]) + ['no_include_line'] }}"
+
+    # The ssh_authorized_keys variable expresses this case: the installed key
+    # stays in the list, so the earlier guards pass, and a second key is not
+    # installed for root.
+    - name: Refuse to run when a key is not installed for root
+      block:
+        - name: Take checksums of the managed files before the role runs
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ ssh_refusals_managed_files }}"
+          register: ssh_refusals_before
+
+        - name: Run the role with a key that is not installed for root
+          ansible.builtin.include_role:
+            name: ssh
+          vars:
+            ssh_authorized_keys:
+              - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKm0PyIwBs9Czfgm00Qbg+Rr/2KHKYNx5xZZZ32BbfdY role-test
+              # A second throwaway public key. Nobody holds its private key.
+              - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEMF9mkKGr/mxXJKnkDcGAlCKQbSUQFjmNbYM+8PMFGM role-test-not-installed
+      rescue:
+        - name: Check that the role failed at the installed key guard
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Fail unless every key is installed for root'
+
+        - name: Take checksums of the managed files after the role fails
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ ssh_refusals_managed_files }}"
+          register: ssh_refusals_after
+
+        - name: Check that no managed file changed
+          ansible.builtin.assert:
+            that: >-
+              (ssh_refusals_before.results | map(attribute='stat.checksum', default='absent') | list)
+              == (ssh_refusals_after.results | map(attribute='stat.checksum', default='absent') | list)
+
+        - name: Record the refusal
+          ansible.builtin.set_fact:
+            ssh_refusals_refused: "{{ ssh_refusals_refused | default([]) + ['key_not_installed'] }}"
+
+    - name: Check that every case refused
+      ansible.builtin.assert:
+        that: ssh_refusals_refused | default([]) | length == 3

@@ -1,0 +1,22 @@
+---
+# Refusal cases for ssh: each case gives the role a bad input and checks that
+# the role stops at its guard before it changes anything. The driver and
+# platform come from .config/molecule/config.yml. The test sequence leaves out
+# idempotence, verify, and the check step, because every converge fails on
+# purpose.
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        # A throwaway public key. Nobody holds its private key.
+        ssh_authorized_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKm0PyIwBs9Czfgm00Qbg+Rr/2KHKYNx5xZZZ32BbfdY role-test
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - destroy
