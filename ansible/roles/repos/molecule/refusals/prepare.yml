@@ -1,0 +1,18 @@
+---
+# Unlike the default scenario, this prepare step skips the keyring download,
+# so the container looks like a host that is not a Proxmox VE 9 Node. It only
+# checks that the image has no keyring, so the refusal case tests a real
+# missing keyring.
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Check whether the Proxmox archive keyring exists
+      ansible.builtin.stat:
+        path: /usr/share/keyrings/proxmox-archive-keyring.gpg
+      register: repos_refusals_keyring
+
+    - name: Fail when the image already has the Proxmox archive keyring
+      ansible.builtin.assert:
+        that: not repos_refusals_keyring.stat.exists
+        quiet: true
