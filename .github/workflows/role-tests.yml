@@ -79,9 +79,11 @@ jobs:
       - name: Build the Role test image
         run: podman build --tag localhost/role-test:trixie .config/molecule
 
-      - name: Run the Role test
+      # --all runs every scenario of the role: the default scenario, and
+      # refusals where the role has one.
+      - name: Run the Role tests
         working-directory: ansible/roles/${{ matrix.role }}
-        run: uv run --locked molecule test
+        run: uv run --locked molecule test --all
 
   role-tests:
     name: role-tests

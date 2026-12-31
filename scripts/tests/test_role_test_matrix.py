@@ -34,6 +34,10 @@ class SelectRolesTest(unittest.TestCase):
         changed = ["ansible/roles/fail2ban/molecule/default/verify.yml"]
         self.assertEqual(self.select(changed), ["fail2ban"])
 
+    def test_refusals_scenario_change_runs_that_role(self):
+        changed = ["ansible/roles/ssh/molecule/refusals/converge.yml"]
+        self.assertEqual(self.select(changed), ["ssh"])
+
     def test_role_without_a_scenario_runs_nothing(self):
         self.assertEqual(self.select(["ansible/roles/chrony/tasks/main.yml"]), [])
 
@@ -79,6 +83,15 @@ class ScenarioRolesTest(unittest.TestCase):
                 (scenario / "molecule.yml").write_text("---\n")
             (root / "ansible/roles/chrony/tasks").mkdir(parents=True)
             self.assertEqual(matrix.scenario_roles(root), ["repos", "ssh"])
+
+    def test_lists_a_role_with_a_second_scenario_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for name in ["default", "refusals"]:
+                scenario = root / "ansible/roles/ssh/molecule" / name
+                scenario.mkdir(parents=True)
+                (scenario / "molecule.yml").write_text("---\n")
+            self.assertEqual(matrix.scenario_roles(root), ["ssh"])
 
 
 if __name__ == "__main__":
