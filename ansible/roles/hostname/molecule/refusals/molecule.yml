@@ -16,6 +16,13 @@ platforms:
     hostname: instance
     extra_opts:
       - --no-hosts
+ansible:
+  playbooks:
+    # The default scenario's prepare step already builds the state these cases
+    # start from. Molecule resolves the path from this scenario's folder. Set
+    # under ansible, not provisioner, so it merges with the base config's
+    # playbooks.
+    prepare: ../default/prepare.yml
 provisioner:
   name: ansible
   inventory:

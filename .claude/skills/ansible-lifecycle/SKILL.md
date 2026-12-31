@@ -73,7 +73,7 @@ Detail: [references/security.md](references/security.md)
 - **CI-04:** every pull request must pass three required checks, on hosted runners with no secrets: `lint`, `role-tests` (Molecule scenarios), and `rehearsal` (the clean and main-first Rehearsals on throwaway Nodes). After merge, the Runner workflows check and configure the Cluster behind approvals, and check it for Drift daily. `docs/test-suite.md` is the gate table.
 - **GIT-06:** `AGENTS.md` requires every version pinned and forbids `latest`. Pin tools in `mise.toml` and collections in `ansible/requirements.yml`. Upstream's Molecule example uses a `:latest` image; pin a tag or digest instead.
 - **TST-02:** there is no `.ansible-lint`, so the default profile runs. Adding `profile: production` is a reasonable next step.
-- **TST-03:** Molecule is pinned in `pyproject.toml`, with the shared base config in `.config/molecule/`. Each role with a scenario keeps it in `molecule/default/`. Role tests run only in CI, in the `role-tests` workflow; there is no `mise` task for them.
+- **TST-03:** Molecule is pinned in `pyproject.toml`, with the shared base config in `.config/molecule/`. Each role with a scenario keeps it in `molecule/default/`. A role whose guards need proof that they stop a bad converge also has `molecule/refusals/`; before you add or change a refusal case, read [the test suite's refusal cases](../../../docs/test-suite.md#refusal-cases). Role tests run only in CI, in the `role-tests` workflow; there is no `mise` task for them.
 - **TST-06:** agents verify with `mise run check` (`--check --diff`). A real second run is `mise run configure`, which only a human runs.
 - **NAM-04 and GIT-01:** see `ansible-structure` for this repo's commit style.
 

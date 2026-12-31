@@ -51,4 +51,5 @@
 
     - name: Check that every case refused
       ansible.builtin.assert:
-        that: repos_refusals_refused | default([]) | length == 1
+        that: repos_refusals_refused | default([]) == ['missing_keyring']
+        fail_msg: Expected missing_keyring to refuse.

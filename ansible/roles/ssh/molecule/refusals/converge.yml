@@ -139,4 +139,5 @@
 
     - name: Check that every case refused
       ansible.builtin.assert:
-        that: ssh_refusals_refused | default([]) | length == 3
+        that: ssh_refusals_refused | default([]) == ['no_authorized_key', 'no_include_line', 'key_not_installed']
+        fail_msg: Expected no_authorized_key, no_include_line, and key_not_installed to refuse, in that order.

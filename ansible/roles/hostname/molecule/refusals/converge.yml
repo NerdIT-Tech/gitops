@@ -5,8 +5,8 @@
 # attributes, so its name is the bare task name from tasks/main.yml, without
 # the "hostname : " prefix that the output shows.
 #
-# Every case points hostname_corosync_config at a file under /tmp, so no case
-# reads or writes /etc/pve.
+# Every case points hostname_corosync_config at its own file under /tmp, so no
+# case reads or writes /etc/pve, and no case depends on another.
 - name: Converge
   hosts: all
   gather_facts: false
@@ -20,6 +20,8 @@
       - /etc/hostname
       - /etc/hosts
     hostname_refusals_corosync_stub: /tmp/hostname-refusals-corosync.conf
+    # No task writes this file, so a Node pointed at it is standalone.
+    hostname_refusals_corosync_absent: /tmp/hostname-refusals-no-corosync.conf
   tasks:
     - name: Refuse a rename inside a Cluster
       block:
@@ -88,8 +90,8 @@
           vars:
             hostname_name: renamed
             hostname_rename: false
-            # The previous case removed the stub, so the Node is standalone.
-            hostname_corosync_config: "{{ hostname_refusals_corosync_stub }}"
+            # A path that never exists, so the Node is standalone.
+            hostname_corosync_config: "{{ hostname_refusals_corosync_absent }}"
       rescue:
         - name: Check that the role failed at its guard
           ansible.builtin.assert:
@@ -114,4 +116,5 @@
 
     - name: Check that every case refused
       ansible.builtin.assert:
-        that: hostname_refusals_refused | default([]) | length == 2
+        that: hostname_refusals_refused | default([]) == ['rename_in_cluster', 'rename_without_flag']
+        fail_msg: Expected rename_in_cluster and rename_without_flag to refuse, in that order.

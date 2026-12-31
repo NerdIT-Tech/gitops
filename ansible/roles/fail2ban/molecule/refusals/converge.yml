@@ -52,4 +52,5 @@
 
     - name: Check that every case refused
       ansible.builtin.assert:
-        that: fail2ban_refusals_refused | default([]) | length == 1
+        that: fail2ban_refusals_refused | default([]) == ['empty_ignore_list']
+        fail_msg: Expected empty_ignore_list to refuse.

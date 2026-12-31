@@ -4,6 +4,13 @@
 # platform come from .config/molecule/config.yml. The test sequence leaves out
 # idempotence, verify, and the check step, because every converge fails on
 # purpose.
+ansible:
+  playbooks:
+    # The default scenario's prepare step already builds the state these cases
+    # start from. Molecule resolves the path from this scenario's folder. Set
+    # under ansible, not provisioner, so it merges with the base config's
+    # playbooks.
+    prepare: ../default/prepare.yml
 provisioner:
   name: ansible
   inventory:

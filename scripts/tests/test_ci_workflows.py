@@ -220,10 +220,6 @@ class AnsibleDriftWorkflow(unittest.TestCase):
                 self.assertNotIn(forbidden, text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RoleTestsWorkflow(unittest.TestCase):
     """The Role tests gate in docs/test-suite.md."""
 
@@ -242,3 +238,7 @@ class RoleTestsWorkflow(unittest.TestCase):
         self.assertEqual(job["name"], "role-tests")
         self.assertIn("scenario", job["needs"])
         self.assertEqual(job["if"], "always()")
+
+
+if __name__ == "__main__":
+    unittest.main()

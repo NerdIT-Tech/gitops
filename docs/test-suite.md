@@ -42,18 +42,20 @@ Each role with refusal cases has a second Molecule scenario, `molecule/refusals/
 
 The sequence has no `idempotence`, `verify`, or `side_effect` (check) step, because a converge that fails on purpose has nothing to repeat or verify. The scenario has no `verify.yml`. One container serves every case of the role.
 
+The `fail2ban`, `hostname`, and `ssh` scenarios reuse the prepare playbook of their `default` scenario, through `ansible.playbooks.prepare` in `molecule.yml`. The `repos` scenario keeps its own `prepare.yml`, which leaves out the keyring download.
+
 ### How a case works
 
-The scenario's converge runs the role once per case, each time inside its own `block`, `rescue`, and `always`:
+The scenario's converge runs the role once per case, each time inside its own `block` and `rescue`:
 
 1. The `block` takes a SHA-256 checksum of each file that the role manages, then runs the role with the bad input.
 1. The `rescue` checks that the failed task's name equals the guard's task name exactly. It doesn't check the message text, because messages get reworded.
 1. The `rescue` takes the checksums again and checks that they match the first set. A file that doesn't exist counts as unchanged when it's still missing. A guard that fires after a change fails its case.
-1. The `always` undoes any setup that the case made.
+1. The `rescue` records the case's ID.
 
-After the last case, a final assert fails the scenario unless every case reached its `rescue` and passed its checks.
+After the last case, a final assert compares the recorded IDs with the expected list, in case order. The scenario fails unless every case reached its `rescue` and passed its checks.
 
-A case uses a role variable to set up its bad state where the role has one. Otherwise, the case sets up the bad state in its `block` and undoes it in `always`, so cases can't leak into each other. Pick bad input that passes the role's `meta/argument_specs.yml`. Input that fails argument validation fails before the guard runs.
+A case uses a role variable to set up its bad state where the role has one. A case that sets up its bad state only through role variables needs no cleanup. A case that changes the container instead makes the change in its `block` and undoes it in `always`, so the next case starts from the prepared state. Pick bad input that passes the role's `meta/argument_specs.yml`. Input that fails argument validation fails before the guard runs.
 
 ### The cases
 
@@ -69,7 +71,7 @@ The four roles have seven refusal cases:
 | `hostname` | A rename inside a Cluster |
 | `hostname` | A rename without `hostname_rename` |
 
-The Cluster case points `hostname_corosync_config` at a stub under `/tmp` and leaves `/etc/pve` alone. The `repos` `refusals` prepare step skips the keyring download.
+The Cluster case points `hostname_corosync_config` at a stub under `/tmp` and leaves `/etc/pve` alone. The other `hostname` case points it at a path under `/tmp` that never exists.
 
 The one-line empty-input guards in `chrony`, `runner`, and `qdevice` have no case.
 
