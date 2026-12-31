@@ -1,0 +1,117 @@
+---
+# Each case renames the Node from "instance" to "renamed", which a guard must
+# refuse. In rescue, the case checks that the role failed at that guard and
+# that no managed file changed. ansible_failed_task holds the task's own
+# attributes, so its name is the bare task name from tasks/main.yml, without
+# the "hostname : " prefix that the output shows.
+#
+# Every case points hostname_corosync_config at a file under /tmp, so no case
+# reads or writes /etc/pve.
+- name: Converge
+  hosts: all
+  gather_facts: false
+  # Only for the bind-mounted /etc/hostname, as in the default scenario. A
+  # case that fails at the wrong task then shows the file change, not EBUSY.
+  module_defaults:
+    ansible.builtin.copy:
+      unsafe_writes: true
+  vars:
+    hostname_refusals_managed_files:
+      - /etc/hostname
+      - /etc/hosts
+    hostname_refusals_corosync_stub: /tmp/hostname-refusals-corosync.conf
+  tasks:
+    - name: Refuse a rename inside a Cluster
+      block:
+        - name: Write a stub Corosync configuration
+          ansible.builtin.copy:
+            content: "# Stub: its presence means the Node is in a Cluster.\n"
+            dest: "{{ hostname_refusals_corosync_stub }}"
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Take checksums of the managed files
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ hostname_refusals_managed_files }}"
+          register: hostname_refusals_before
+
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: hostname
+          vars:
+            hostname_name: renamed
+            # Renaming is allowed, so only the Cluster guard can stop the run.
+            hostname_rename: true
+            hostname_corosync_config: "{{ hostname_refusals_corosync_stub }}"
+      rescue:
+        - name: Check that the role failed at its guard
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Fail when the name differs inside a Cluster'
+
+        - name: Take checksums of the managed files again
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ hostname_refusals_managed_files }}"
+          register: hostname_refusals_after
+
+        - name: Check that no managed file changed
+          ansible.builtin.assert:
+            that: >-
+              (hostname_refusals_before.results | map(attribute='stat.checksum', default='absent') | list)
+              == (hostname_refusals_after.results | map(attribute='stat.checksum', default='absent') | list)
+
+        - name: Record the refusal
+          ansible.builtin.set_fact:
+            hostname_refusals_refused: "{{ hostname_refusals_refused | default([]) + ['rename_in_cluster'] }}"
+      always:
+        - name: Remove the stub Corosync configuration
+          ansible.builtin.file:
+            path: "{{ hostname_refusals_corosync_stub }}"
+            state: absent
+
+    - name: Refuse a rename without hostname_rename
+      block:
+        - name: Take checksums of the managed files
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ hostname_refusals_managed_files }}"
+          register: hostname_refusals_before
+
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: hostname
+          vars:
+            hostname_name: renamed
+            hostname_rename: false
+            # The previous case removed the stub, so the Node is standalone.
+            hostname_corosync_config: "{{ hostname_refusals_corosync_stub }}"
+      rescue:
+        - name: Check that the role failed at its guard
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Fail when the name differs and renaming is not allowed'
+
+        - name: Take checksums of the managed files again
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ hostname_refusals_managed_files }}"
+          register: hostname_refusals_after
+
+        - name: Check that no managed file changed
+          ansible.builtin.assert:
+            that: >-
+              (hostname_refusals_before.results | map(attribute='stat.checksum', default='absent') | list)
+              == (hostname_refusals_after.results | map(attribute='stat.checksum', default='absent') | list)
+
+        - name: Record the refusal
+          ansible.builtin.set_fact:
+            hostname_refusals_refused: "{{ hostname_refusals_refused | default([]) + ['rename_without_flag'] }}"
+
+    - name: Check that every case refused
+      ansible.builtin.assert:
+        that: hostname_refusals_refused | default([]) | length == 2

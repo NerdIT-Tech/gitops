@@ -1,0 +1,35 @@
+---
+# Refusal cases for hostname: each case runs the role with a bad input and
+# checks that it stops at its guard before it changes a file. See converge.yml.
+# A refusal leaves nothing to check for idempotence or in check mode, so this
+# sequence drops idempotence, verify, and the check step.
+#
+# The platform and host_vars match the default scenario. --no-hosts makes
+# /etc/hosts a plain file, as on a Node. This list replaces the platform in the
+# base config.
+platforms:
+  - name: instance
+    image: localhost/role-test:trixie
+    pre_build_image: true
+    command: /sbin/init
+    systemd: always
+    hostname: instance
+    extra_opts:
+      - --no-hosts
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        hostname_name: instance
+        # A documentation address (RFC 5737) and domain (RFC 2606).
+        hostname_address: 192.0.2.21
+        hostname_domain: lab.example
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - destroy
