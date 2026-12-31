@@ -9,7 +9,7 @@ When a decision changes, change this page in the same pull request.
 The suite has these layers:
 
 - **`lint`**: `mise run lint`, including the Layer 1 guards from [What does Layer 1 still need?](https://github.com/NerdIT-Tech/gitops/issues/50) and the `any_errors_fatal` and `stop_on_failure` guards from [Which negative cases does a Rehearsal run?](https://github.com/NerdIT-Tech/gitops/issues/61). See [Failure policy in `site.yml`](#failure-policy-in-siteyml).
-- **Role tests**: Molecule with Podman on hosted runners, from [Where do role tests run, and on which gate?](https://github.com/NerdIT-Tech/gitops/issues/52) and [Which roles get Molecule first?](https://github.com/NerdIT-Tech/gitops/issues/54).
+- **Role tests**: Molecule with Podman on hosted runners, from [Where do role tests run, and on which gate?](https://github.com/NerdIT-Tech/gitops/issues/52) and [Which roles get Molecule first?](https://github.com/NerdIT-Tech/gitops/issues/54). Four roles also have refusal cases, from [How does a Role test show that a guard assert stops a bad converge?](https://github.com/NerdIT-Tech/gitops/issues/92). See [Refusal cases](#refusal-cases).
 - **Rehearsals**: the clean Rehearsal from [Is there a throwaway set of Nodes, where does it run, and what is it called?](https://github.com/NerdIT-Tech/gitops/issues/53), the main-first Rehearsal from [Does a Rehearsal apply main first, then the change?](https://github.com/NerdIT-Tech/gitops/issues/62), and the interrupted Rehearsal from [Which negative cases does a Rehearsal run?](https://github.com/NerdIT-Tech/gitops/issues/61).
 - **Check and configure** on the Runner after merge, from [ADR 0008](adr/0008-check-and-configure-the-nodes-after-merge-behind-approvals.md).
 - **Drift** on the Runner, daily, from [ADR 0010](adr/0010-detect-drift-nightly-without-approval.md).
@@ -25,6 +25,60 @@ One failed or unreachable host stops the whole `site.yml` run, for every host. T
 
 `stop_on_failure` compares `ansible_play_hosts` with `ansible_play_hosts_all`, so `--limit`, `--tags`, `--skip-tags`, and check mode don't make it fire. `mise run lint` fails when a play lacks either setting.
 
+## Refusal cases
+
+A refusal case is a Role test that gives a role bad input and checks that the role's guard stops the run before the role changes anything. These guards prevent a lockout, a broken `apt`, or a surprise rename.
+
+### The `refusals` scenario
+
+Each role with refusal cases has a second Molecule scenario, `molecule/refusals/`, next to its `default` scenario. The scenario runs this test sequence:
+
+1. `destroy`
+1. `syntax`
+1. `create`
+1. `prepare`
+1. `converge`
+1. `destroy`
+
+The sequence has no `idempotence`, `verify`, or `side_effect` (check) step, because a converge that fails on purpose has nothing to repeat or verify. The scenario has no `verify.yml`. One container serves every case of the role.
+
+The `fail2ban`, `hostname`, and `ssh` scenarios reuse the prepare playbook of their `default` scenario, through `ansible.playbooks.prepare` in `molecule.yml`. The `repos` scenario keeps its own `prepare.yml`, which leaves out the keyring download.
+
+### How a case works
+
+The scenario's converge runs the role once per case, each time inside its own `block` and `rescue`:
+
+1. The `block` takes a SHA-256 checksum of each file that the role manages, then runs the role with the bad input.
+1. The `rescue` checks that the failed task's name equals the guard's task name exactly. It doesn't check the message text, because messages get reworded.
+1. The `rescue` takes the checksums again and checks that they match the first set. A file that doesn't exist counts as unchanged when it's still missing. A guard that fires after a change fails its case.
+1. The `rescue` records the case's ID.
+
+After the last case, a final assert compares the recorded IDs with the expected list, in case order. The scenario fails unless every case reached its `rescue` and passed its checks.
+
+A case uses a role variable to set up its bad state where the role has one. A case that sets up its bad state only through role variables needs no cleanup. A case that changes the container instead makes the change in its `block` and undoes it in `always`, so the next case starts from the prepared state. Pick bad input that passes the role's `meta/argument_specs.yml`. Input that fails argument validation fails before the guard runs.
+
+### The cases
+
+The four roles have seven refusal cases:
+
+| Role | Case |
+|---|---|
+| `ssh` | No authorized key |
+| `ssh` | No `Include` line in `sshd_config` |
+| `ssh` | A key that isn't installed for root |
+| `fail2ban` | An empty ignore list |
+| `repos` | A missing keyring |
+| `hostname` | A rename inside a Cluster |
+| `hostname` | A rename without `hostname_rename` |
+
+The Cluster case points `hostname_corosync_config` at a stub under `/tmp` and leaves `/etc/pve` alone. The other `hostname` case points it at a path under `/tmp` that never exists.
+
+The one-line empty-input guards in `chrony`, `runner`, and `qdevice` have no case.
+
+### Gate
+
+Refusal cases run on the same gate as the `default` scenario. Each role's matrix job runs `molecule test --all`, which runs every scenario of the role in the same job, under the required `role-tests` check. A change under `molecule/refusals/` selects its role, like any other change to the role. The 20-minute timeout covers both scenarios of a role.
+
 ## Gate table
 
 All times are UTC. Timeouts are `timeout-minutes` values.
@@ -33,7 +87,7 @@ All times are UTC. Timeouts are `timeout-minutes` values.
 |---|---|---|---|---|---|
 | `lint.yml` | `lint` | Pull request, `workflow_dispatch` | `lint` | 10 | Per pull request, cancel superseded runs |
 | `role-tests.yml` | Path filter | Pull request | No | 5 | Per pull request, cancel superseded runs |
-| `role-tests.yml` | One job per scenario | Pull request (changed roles, or all eight on a shared change); Monday 09:24; `workflow_dispatch` (all eight) | No | 20 each | Pull request: per pull request, cancel superseded runs. Schedule and dispatch: own group, never cancelled |
+| `role-tests.yml` | One job per role, which runs all of the role's scenarios | Pull request (changed roles, or all eight on a shared change); Monday 09:24; `workflow_dispatch` (all eight) | No | 20 each | Pull request: per pull request, cancel superseded runs. Schedule and dispatch: own group, never cancelled |
 | `role-tests.yml` | Summary | Same as the scenarios | `role-tests` | 5 | Same as the scenarios |
 | `rehearsal.yml` | Path filter | Pull request | No | 5 | Per pull request, cancel superseded runs |
 | `rehearsal.yml` | Clean Rehearsal | Pull request; Monday 09:36; `workflow_dispatch` | No | 60 | Pull request: per pull request, cancel superseded runs. Schedule and dispatch: own group, never cancelled |

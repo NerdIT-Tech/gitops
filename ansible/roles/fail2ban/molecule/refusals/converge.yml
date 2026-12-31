@@ -1,0 +1,56 @@
+---
+# Run the role once per refusal case. Each case passes when the role fails at
+# its guard and leaves every managed file as it was. Variables carry the
+# fail2ban_ prefix, because ansible-lint treats this file as part of the role.
+- name: Converge
+  hosts: all
+  gather_facts: false
+  vars:
+    fail2ban_refusals_managed_files:
+      - /etc/fail2ban/filter.d/proxmox.conf
+      - /etc/fail2ban/jail.d/10-homelab.conf
+  tasks:
+    - name: Refuse an empty ignore list
+      block:
+        - name: Take checksums of the managed files
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ fail2ban_refusals_managed_files }}"
+          register: fail2ban_refusals_before
+
+        - name: Run the role with an empty ignore list
+          ansible.builtin.include_role:
+            name: fail2ban
+          vars:
+            fail2ban_ignore_networks: []
+      rescue:
+        # ansible_failed_task holds the task's own name attribute, without the
+        # "fail2ban : " prefix that the output shows, so match the name exactly
+        # as tasks/main.yml spells it.
+        - name: Check that the role failed at its guard
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Fail when the ignore list is empty'
+
+        - name: Take checksums of the managed files again
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ fail2ban_refusals_managed_files }}"
+          register: fail2ban_refusals_after
+
+        # A file that does not exist has no checksum, so it counts as absent.
+        - name: Check that no managed file changed
+          ansible.builtin.assert:
+            that: >-
+              (fail2ban_refusals_before.results | map(attribute='stat.checksum', default='absent') | list)
+              == (fail2ban_refusals_after.results | map(attribute='stat.checksum', default='absent') | list)
+
+        - name: Record the refusal
+          ansible.builtin.set_fact:
+            fail2ban_refusals_refused: "{{ fail2ban_refusals_refused | default([]) + ['empty_ignore_list'] }}"
+
+    - name: Check that every case refused
+      ansible.builtin.assert:
+        that: fail2ban_refusals_refused | default([]) == ['empty_ignore_list']
+        fail_msg: Expected empty_ignore_list to refuse.

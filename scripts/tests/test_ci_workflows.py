@@ -220,5 +220,25 @@ class AnsibleDriftWorkflow(unittest.TestCase):
                 self.assertNotIn(forbidden, text)
 
 
+class RoleTestsWorkflow(unittest.TestCase):
+    """The Role tests gate in docs/test-suite.md."""
+
+    def setUp(self) -> None:
+        self.workflow = load_workflow("role-tests.yml")
+
+    def test_each_matrix_job_runs_every_scenario_of_its_role(self) -> None:
+        job = self.workflow["jobs"]["scenario"]
+        self.assertEqual(job["timeout-minutes"], 20)
+        (step,) = [s for s in job["steps"] if "molecule test" in s.get("run", "")]
+        self.assertEqual(step["working-directory"], "ansible/roles/${{ matrix.role }}")
+        self.assertEqual(step["run"], "uv run --locked molecule test --all")
+
+    def test_the_required_check_needs_the_matrix_jobs(self) -> None:
+        job = self.workflow["jobs"]["role-tests"]
+        self.assertEqual(job["name"], "role-tests")
+        self.assertIn("scenario", job["needs"])
+        self.assertEqual(job["if"], "always()")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,55 @@
+---
+# Each case runs the role inside block/rescue. The case passes when the role
+# fails at its guard and no managed file changed. A final assert fails the
+# scenario unless every case refused.
+- name: Converge
+  hosts: all
+  gather_facts: false
+  vars:
+    repos_refusals_managed_files:
+      - /etc/apt/sources.list.d/pve-no-subscription.sources
+      - /etc/apt/sources.list.d/pve-enterprise.sources
+      - /etc/apt/sources.list.d/ceph.sources
+  tasks:
+    # The prepare step leaves the keyring out, so the role runs with its
+    # defaults and needs no setup to undo.
+    - name: Refuse a missing keyring
+      block:
+        - name: Take checksums of the managed files
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ repos_refusals_managed_files }}"
+          register: repos_refusals_before
+
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: repos
+      rescue:
+        # ansible_failed_task holds the task's own name attribute, without
+        # the "repos : " prefix that the run output shows.
+        - name: Check that the role failed at its guard
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Fail when the Proxmox keyring is missing'
+
+        - name: Take checksums of the managed files again
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop: "{{ repos_refusals_managed_files }}"
+          register: repos_refusals_after
+
+        - name: Check that no managed file changed
+          ansible.builtin.assert:
+            that: >-
+              (repos_refusals_before.results | map(attribute='stat.checksum', default='absent') | list)
+              == (repos_refusals_after.results | map(attribute='stat.checksum', default='absent') | list)
+
+        - name: Record the refusal
+          ansible.builtin.set_fact:
+            repos_refusals_refused: "{{ repos_refusals_refused | default([]) + ['missing_keyring'] }}"
+
+    - name: Check that every case refused
+      ansible.builtin.assert:
+        that: repos_refusals_refused | default([]) == ['missing_keyring']
+        fail_msg: Expected missing_keyring to refuse.
